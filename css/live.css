@@ -1,0 +1,87 @@
+/* Instant HTML preview of builder templates (approximates the LaTeX output). */
+
+.live-wrap { padding: 24px; display: grid; justify-items: center; }
+.live-scale { transform-origin: top left; }
+.lp-page {
+  --accent: #000;
+  width: var(--page-w);
+  min-height: var(--page-h);
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .08);
+  font-size: 11pt;
+  line-height: 1.22;
+  position: relative;
+  overflow-wrap: anywhere;
+  /* dashed guide where each new page would start */
+  background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--page-h) - 1px), rgba(180, 83, 42, .55) calc(var(--page-h) - 1px), rgba(180, 83, 42, .55) var(--page-h));
+}
+.lp-page * { margin: 0; }
+.lp-page ul { padding-left: 1.3em; margin: 2pt 0 0; }
+.lp-page li { margin: 1pt 0; }
+.lp-page a { color: inherit; text-decoration: none; }
+.lp-page .lp-row { display: flex; justify-content: space-between; gap: 1em; }
+.lp-page .lp-row > :last-child { text-align: right; white-space: nowrap; }
+.lp-page .lp-entry + .lp-entry { margin-top: 4pt; }
+.lp-page .ext { font-size: .8em; }
+.lp-page .contacts { display: flex; flex-wrap: wrap; justify-content: inherit; }
+.lp-page .sep { margin: 0 .6em; }
+.lp-page .c { white-space: nowrap; }
+.lp-page .ci { margin-right: .25em; font-size: .85em; }
+
+/* Classic */
+.lp-classic { font-family: "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", "Times New Roman", Georgia, serif; padding: 0.55in 0.65in; }
+.lp-classic .lp-header { text-align: center; margin-bottom: 6pt; }
+.lp-classic .lp-header .contacts { justify-content: center; font-size: 9.5pt; }
+.lp-classic .name { font-size: 25pt; font-variant: small-caps; margin-bottom: 4pt; }
+.lp-classic .headline { margin-bottom: 3pt; }
+.lp-classic h2 { font-size: 13pt; font-weight: 400; font-variant: small-caps; color: var(--accent); border-bottom: .5pt solid var(--accent); margin: 9pt 0 5pt; padding-bottom: 1pt; }
+.lp-classic .title { font-weight: 700; }
+.lp-classic .sub { font-style: italic; }
+.lp-classic .loc { font-size: 9.5pt; }
+.lp-classic .k { font-weight: 700; }
+
+/* Modern */
+.lp-modern { font-family: Lato, "Helvetica Neue", Arial, sans-serif; font-size: 10pt; padding: 0.5in 0.6in; }
+.lp-modern .name { font-size: 26pt; font-weight: 700; color: var(--accent); line-height: 1.1; }
+.lp-modern .headline { font-size: 12pt; color: #5a6270; margin-top: 3pt; }
+.lp-modern .contacts { font-size: 9pt; margin-top: 7pt; column-gap: 1.1em; }
+.lp-modern .ci { color: #111; }
+.lp-modern h2 { font-size: 12pt; font-weight: 700; color: var(--accent); text-transform: uppercase; border-bottom: .8pt solid color-mix(in srgb, var(--accent) 30%, #fff); margin: 11pt 0 6pt; }
+.lp-modern .title { font-size: 12pt; font-weight: 700; }
+.lp-modern .date { color: var(--accent); font-weight: 700; font-size: 9pt; }
+.lp-modern .sub, .lp-modern .loc { color: #5a6270; }
+.lp-modern .loc { font-size: 9pt; }
+.lp-modern li::marker { color: var(--accent); }
+.lp-modern .lp-entry + .lp-entry { margin-top: 6pt; }
+.lp-modern .kv-row { display: grid; grid-template-columns: 3.2cm 1fr; margin-bottom: 2pt; }
+.lp-modern .k { font-weight: 700; }
+
+/* Compact */
+.lp-compact { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; padding: 0.5in; }
+.lp-compact .name { font-size: 17pt; font-weight: 700; }
+.lp-compact .headline { font-size: 9pt; margin-top: 2pt; }
+.lp-compact .contacts { font-size: 9pt; margin-top: 3pt; }
+.lp-compact h2 { font-size: 9pt; font-weight: 700; text-transform: uppercase; color: var(--accent); border-bottom: .4pt solid #000; margin: 8pt 0 4pt; }
+.lp-compact .date { font-size: 9pt; }
+.lp-compact ul { list-style: "– "; padding-left: 1.1em; margin-top: 1pt; }
+.lp-compact li { margin: 0; }
+.lp-compact .lp-entry + .lp-entry { margin-top: 2pt; }
+.lp-compact .k { font-weight: 700; }
+
+/* Elegant */
+.lp-elegant { font-family: XCharter, Charter, "Bitstream Charter", "Charis SIL", Georgia, serif; padding: 1.6cm 1.7cm 1.6cm 4.3cm; }
+.lp-elegant .lp-header { margin-left: -3.35cm; margin-bottom: 4pt; }
+.lp-elegant .name { font-size: 24pt; color: var(--accent); }
+.lp-elegant .headline { font-size: 12pt; font-style: italic; color: #6b6b6b; margin-top: 2pt; }
+.lp-elegant hr { border: 0; border-top: .6pt solid color-mix(in srgb, var(--accent) 40%, #fff); margin: 6pt 0 4pt; }
+.lp-elegant .contacts { font-size: 9.5pt; column-gap: 1em; }
+.lp-elegant .lp-section { position: relative; margin-top: 10pt; }
+.lp-elegant h2 { position: absolute; right: calc(100% + .45cm); width: 2.9cm; text-align: right; font-size: 11pt; font-weight: 400; font-variant: small-caps; color: var(--accent); }
+.lp-elegant .title { font-weight: 700; }
+.lp-elegant .sub { font-style: italic; }
+.lp-elegant .date, .lp-elegant .loc { color: #6b6b6b; font-size: 9.5pt; }
+.lp-elegant li::marker { color: var(--accent); }
+.lp-elegant .lp-entry + .lp-entry { margin-top: 5pt; }
+.lp-elegant .kv-row { display: grid; grid-template-columns: 2.8cm 1fr; margin-bottom: 2pt; }
+.lp-elegant .k { font-style: italic; }
