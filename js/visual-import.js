@@ -83,6 +83,151 @@ async function renderPdfPage(page, scale) {
   return canvas;
 }
 
+// ---------- page pictures: colours, rules, shaded bars ----------
+
+const hex2 = (v) => Math.round(v).toString(16).padStart(2, '0');
+const toHex = ([r, g, b]) => `#${hex2(r)}${hex2(g)}${hex2(b)}`;
+const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+
+// Looks at a picture of one page. k: canvas pixels per page unit. Every
+// method takes and returns page units, like the text runs.
+export function makeRaster(canvas, k) {
+  const W = canvas.width;
+  const H = canvas.height;
+  const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  const at = (x, y) => { const i = (y * W + x) * 4; return [data[i], data[i + 1], data[i + 2]]; };
+  const area = (x0, y0, x1, y1) => {
+    const a = [Math.max(0, Math.floor(x0 * k)), Math.max(0, Math.floor(y0 * k)), Math.min(W - 1, Math.ceil(x1 * k)), Math.min(H - 1, Math.ceil(y1 * k))];
+    return a[2] > a[0] && a[3] > a[1] ? a : null;
+  };
+  const samples = (a, max = 6000) => {
+    const [x0, y0, x1, y1] = a;
+    const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / max)));
+    const out = [];
+    for (let y = y0; y <= y1; y += step) for (let x = x0; x <= x1; x += step) out.push(at(x, y));
+    return out;
+  };
+  const backgroundOf = (px) => {
+    const n = new Map();
+    for (const p of px) { const q = (p[0] >> 4) * 256 + (p[1] >> 4) * 16 + (p[2] >> 4); n.set(q, (n.get(q) || 0) + 1); }
+    const top = [...n.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    const pick = px.filter((p) => (p[0] >> 4) * 256 + (p[1] >> 4) * 16 + (p[2] >> 4) === top);
+    return [0, 1, 2].map((c) => pick.reduce((s, p) => s + p[c], 0) / pick.length);
+  };
+  const background = (x0, y0, x1, y1) => {
+    const a = area(x0, y0, x1, y1);
+    return a ? toHex(backgroundOf(samples(a))) : null;
+  };
+  // The colour of the ink in a box: its pixels furthest from the background
+  // (edges of letters are blended with the paper).
+  const colour = (x0, y0, x1, y1) => {
+    const a = area(x0, y0, x1, y1);
+    if (!a) return null;
+    const px = samples(a, 12000);
+    let bg = backgroundOf(px);
+    // A small box can be mostly a solid glyph: then the paper is still white.
+    if ((a[2] - a[0]) < (a[3] - a[1]) * 3 && bg[0] + bg[1] + bg[2] < 380) bg = [255, 255, 255];
+    const ink = px.map((p) => [dist(p, bg), p]).filter(([d]) => d > 90).sort((p, q) => q[0] - p[0]);
+    if (ink.length < 4) return null;
+    const core = ink.slice(0, Math.max(3, Math.ceil(ink.length * 0.3))).map(([, p]) => p);
+    return toHex([0, 1, 2].map((c) => core.reduce((s, p) => s + p[c], 0) / core.length));
+  };
+  const density = (x0, y0, x1, y1) => {
+    const a = area(x0, y0, x1, y1);
+    if (!a) return null;
+    const px = samples(a, 12000);
+    const bg = backgroundOf(px);
+    return px.filter((p) => dist(p, bg) > 200).length / px.length;
+  };
+
+  // Average width of letter strokes in a box (in page units): bold type has
+  // thicker strokes. Pixels count as ink when nearer the ink than the paper.
+  const stroke = (x0, y0, x1, y1) => {
+    const a = area(x0, y0, x1, y1);
+    if (!a) return null;
+    const px = samples(a, 12000);
+    const bg = backgroundOf(px);
+    const far = px.reduce((m, p) => Math.max(m, dist(p, bg)), 0);
+    if (far < 120) return null;
+    const cut = far * 0.5;
+    let ink = 0;
+    let runs = 0;
+    for (let y = a[1]; y <= a[3]; y++) {
+      let on = false;
+      for (let x = a[0]; x <= a[2]; x++) {
+        const p = at(x, y);
+        const d = dist(p, bg);
+        if (d >= cut) { ink++; if (!on) { runs++; on = true; } } else on = false;
+      }
+    }
+    return runs ? ink / runs / k : null;
+  };
+
+  // Long runs of one colour in a row of pixels are rules or shaded bars;
+  // letters never make runs that long.
+  const minRun = Math.round(W * 0.12);
+  const segs = [];
+  for (let y = 0; y < H; y++) {
+    let x = 0;
+    while (x < W) {
+      const c = at(x, y);
+      if (dist(c, [255, 255, 255]) < 14) { x++; continue; }
+      let e = x + 1;
+      while (e < W && dist(at(e, y), c) < 24) e++;
+      if (e - x >= minRun) segs.push({ y, x0: x, x1: e - 1, c });
+      x = e;
+    }
+  }
+  // Rows of the same colour stacked on each other make one rectangle. Text
+  // inside a bar breaks its rows, so either end lining up is enough.
+  const rects = [];
+  for (const s of segs) {
+    const r = rects.find((q) => q.y1 >= s.y - 2 && dist(q.c, s.c) < 30 && (Math.abs(q.x0 - s.x0) < 4 || Math.abs(q.x1 - s.x1) < 4));
+    if (r) { r.y1 = s.y; r.x0 = Math.min(r.x0, s.x0); r.x1 = Math.max(r.x1, s.x1); r.n++; } else rects.push({ y0: s.y, y1: s.y, x0: s.x0, x1: s.x1, c: s.c, n: 1 });
+  }
+  // Thin lines: neighbouring rows over the same span, whatever their shade
+  // (the edges of a thin rule are blended with the paper). Its colour is
+  // that of its darkest row.
+  const lineRows = [];
+  for (const s of segs) {
+    const r = lineRows.find((q) => q.y1 >= s.y - 1 && Math.abs(q.x0 - s.x0) < 4 && Math.abs(q.x1 - s.x1) < 4);
+    const ink = dist(s.c, [255, 255, 255]);
+    if (r) { r.y1 = s.y; r.w += ink / 765; if (ink > r.ink) { r.ink = ink; r.c = s.c; } } else lineRows.push({ y0: s.y, y1: s.y, x0: s.x0, x1: s.x1, c: s.c, ink, w: ink / 765 });
+  }
+  const u = (v) => v / k;
+  const rules = [];
+  for (const r of lineRows) {
+    const h = r.y1 - r.y0 + 1;
+    // Weight of the rule: rows counted by how dark they are, relative to its darkest row.
+    const thick = u(Math.max(1, (r.w * 765) / Math.max(1, r.ink)));
+    if (u(h) > 4.5 || r.ink < 60) continue;
+    rules.push({ x0: u(r.x0), x1: u(r.x1 + 1), y: u((r.y0 + r.y1 + 1) / 2), h: thick, colour: toHex(r.c) });
+  }
+  const fills = [];
+  for (const r of rects) {
+    const h = r.y1 - r.y0 + 1;
+    if (u(h) > 4.5) fills.push({ x0: u(r.x0), x1: u(r.x1 + 1), y0: u(r.y0), y1: u(r.y1 + 1), colour: toHex(r.c) });
+  }
+  return { colour, background, density, stroke, rules, fills };
+}
+
+// A small picture of the first page, for the template card.
+export function thumbnail(canvas, width = 300) {
+  const t = document.createElement('canvas');
+  t.width = width;
+  t.height = Math.round((canvas.height / canvas.width) * width);
+  const ctx = t.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(canvas, 0, 0, t.width, t.height);
+  return t.toDataURL('image/jpeg', 0.82);
+}
+
+// Paper for a picture of a page: A4 or US Letter, whichever its shape is closer to.
+function paperFor(w, h) {
+  const ratio = h / w;
+  return Math.abs(ratio - 11 / 8.5) < Math.abs(ratio - 297 / 210) ? { w: 612, h: 792 } : { w: 595.3, h: 841.9 };
+}
+
 // ---------- OCR ----------
 
 let workerPromise = null;
@@ -156,7 +301,14 @@ function collectRuns(data, scale, dx, dy, out, stats) {
           if (w.confidence < 35 && !/[\p{L}\d]{2}/u.test(text)) continue;
           if (/^[_\-—–=~.|]{2,}$/.test(text)) continue;
           stats.conf += w.confidence; stats.words++;
+          // Type size from the word's ink height and the letters in it: capitals
+          // and ascenders reach ~0.72 of the size, descenders drop ~0.21 below.
+          const tall = /[A-Z0-9bdfhiklt(){}[\]/|!?'"&@#$%]/.test(text);
+          const deep = /[gjpqy,;()[\]{}|]/.test(text);
+          const share = (tall ? 0.72 : 0.5) + (deep ? 0.21 : 0);
+          const ink = (w.bbox.y1 - w.bbox.y0) / scale / share;
           const run = {
+            ink: Math.max(3, Math.min(ink, size * 2.2)),
             text, x0: (w.bbox.x0 + dx) / scale, x1: (w.bbox.x1 + dx) / scale, y: (baseAt((w.bbox.x0 + w.bbox.x1) / 2) + dy) / scale, size,
             bold: false, italic: false, sc: false, box: { y0: w.bbox.y0 + dy, y1: w.bbox.y1 + dy },
           };
@@ -230,7 +382,7 @@ async function ocrPage(source, label, onProgress) {
   }
   progressSink = null;
   for (const r of runs) delete r.box;
-  return { width, height, runs, links: [], confidence: stats.words ? stats.conf / stats.words : 0 };
+  return { width, height, runs, links: [], confidence: stats.words ? stats.conf / stats.words : 0, canvas, scale };
 }
 
 // ---------- entry point ----------
@@ -249,6 +401,12 @@ export async function readResumeFiles(files, { onProgress, keepPages = false } =
   const colours = {};
   let ocr = false;
   const confidences = [];
+  const rasters = [];
+  let thumb = null;
+  const look = (canvas, k) => {
+    if (rasters.length < 3) rasters.push(makeRaster(canvas, k));
+    if (!thumb) thumb = thumbnail(canvas);
+  };
   for (const file of files) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     originals.push({ name: file.name, type: file.type || (isPdfName(file.name) ? 'application/pdf' : 'image/png'), base64: toBase64(bytes) });
@@ -260,6 +418,8 @@ export async function readResumeFiles(files, { onProgress, keepPages = false } =
         const chars = pp.reduce((n, p) => n + p.runs.reduce((m, r) => m + r.text.trim().length, 0), 0);
         if (chars >= 40 * pp.length) {
           pages.push(...pp.map(({ page, ...rest }) => rest));
+          onProgress?.('Measuring the layout', 1);
+          for (const p of pp.slice(0, 3)) look(await renderPdfPage(p.page, 2), 2);
         } else {
           // A scan: the pages are pictures, so read them with OCR.
           ocr = true;
@@ -268,6 +428,7 @@ export async function readResumeFiles(files, { onProgress, keepPages = false } =
             const res = await ocrPage(canvas, `on page ${i + 1} of ${pp.length}`, onProgress);
             const k = p.width / res.width;
             pages.push({ width: p.width, height: p.height, links: p.links, runs: res.runs.map((r) => ({ ...r, x0: r.x0 * k, x1: r.x1 * k, y: r.y * k, size: r.size * k })) });
+            look(res.canvas, res.canvas.width / p.width);
             confidences.push(res.confidence);
           }
         }
@@ -280,13 +441,21 @@ export async function readResumeFiles(files, { onProgress, keepPages = false } =
       const n = files.filter((f) => isImageName(f.name)).indexOf(file);
       const total = files.filter((f) => isImageName(f.name)).length;
       const res = await ocrPage(blob, total > 1 ? `in picture ${n + 1} of ${total}` : '', onProgress);
-      pages.push(res);
+      const paper = paperFor(res.width, res.height);
+      pages.push({ width: res.width, height: res.height, runs: res.runs, links: [], unit: paper.w / res.width, paper });
+      look(res.canvas, res.scale);
       confidences.push(res.confidence);
     }
   }
   onProgress?.('Arranging sections', 1);
-  const result = readResume(pages, { ocr });
+  const result = readResume(pages, { ocr, raster: rasters });
   result.accent = ocr ? null : pickAccent(colours);
+  if (result.style) {
+    result.style.thumb = thumb;
+    // The accent the template recolours: the uploaded résumé's own colour.
+    if (!result.accent || result.accent === '#000000') result.accent = result.style.accent || result.accent;
+    else result.style.accent = result.accent;
+  }
   result.stats.confidence = confidences.length ? Math.round(confidences.reduce((a, b) => a + b, 0) / confidences.length) : null;
   if (!result.stats.lines) throw new Error(ocr ? 'No text could be read from this picture. Try a sharper, straight-on image.' : 'No text could be read from this PDF.');
   if (keepPages) result.pages = pages;

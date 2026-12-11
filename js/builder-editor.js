@@ -203,7 +203,9 @@ export function renderBuilder(root, ctx) {
       imp.ocr
         ? `The text was recognised from the picture${imp.confidence ? ` (${imp.confidence}% average confidence)` : ''}, so check names, numbers and dates. `
         : 'The words, sections and order were read from the PDF. ',
-      'A PDF or picture does not contain its LaTeX, so the layout now comes from the closest template; pick another one under Template if you prefer.'),
+      ctx.project.builder.style
+        ? 'Its look (fonts, sizes, colours, spacing and columns) was measured and rebuilt as the “Original” template; you can switch to another one under Template.'
+        : 'A PDF or picture does not contain its LaTeX, so the layout now comes from the closest template; pick another one under Template if you prefer.'),
     ctx.project.original ? h('button', { type: 'button', class: 'btn', onclick: () => ctx.showOriginal() }, 'Compare with original') : null,
     h('button', { type: 'button', class: 'btn ghost', onclick: () => { imp.dismissed = true; ctx.commit({ structural: true, silent: true }); } }, 'Dismiss'),
   ) : null;

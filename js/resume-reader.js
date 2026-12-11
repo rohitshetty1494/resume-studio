@@ -16,6 +16,7 @@
 // Node (tools/test-reader.mjs) as well as in the browser.
 
 import { uid, SECTION_TYPES } from './sections.js';
+import { readStyle } from './style-reader.js';
 
 // ---------- text helpers ----------
 
@@ -133,7 +134,7 @@ function makeLine(runs, page, col, stops = []) {
     } else if (gap > 0.13 * Math.min(r.size, prev.size) && !/\s$/.test(cell.spans.at(-1)?.text || '') && !/^\s/.test(r.text)) {
       cell.spans.push({ text: ' ', bold: r.bold && prev.bold, italic: r.italic && prev.italic });
     }
-    cell.spans.push({ text: r.text, bold: r.bold, italic: r.italic, sc: r.sc, size: r.size });
+    cell.spans.push({ text: r.text, bold: r.bold, italic: r.italic, sc: r.sc, size: r.size, ink: r.ink });
     cell.x1 = Math.max(cell.x1, r.x1);
     prev = r;
   }
@@ -155,8 +156,19 @@ function makeLine(runs, page, col, stops = []) {
   const lead = textRuns[0]?.text.match(BULLET_START);
   if (lead) textX0 += (textRuns[0].x1 - textRuns[0].x0) * (lead[0].length / textRuns[0].text.length);
   const main = runs.reduce((a, r) => (r.size > a.size && r.text.trim() ? r : a), runs[0]);
+  // The font most of the line is set in, icons drawn between items and the
+  // separator characters used between them (for the Original template).
+  const byFont = new Map();
+  for (const r of runs) if (!r.glyph && r.font) byFont.set(r.font, (byFont.get(r.font) || 0) + r.text.trim().length);
+  const font = [...byFont.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  const seps = runs.filter((r) => !r.glyph).map((r) => r.text).join(' ').match(/(?:^|\s)[|·•⋄◇♦◆∙⋅‖/–—](?=\s|$)/g)?.map((x) => x.trim()) || [];
+  const inked = runs.filter((r) => r.ink && r.text.trim() && !r.glyph);
+  const inkN = inked.reduce((n, r) => n + r.text.length, 0);
   return {
-    page, col,
+    page, col, font, seps,
+    inkSize: inkN ? inked.reduce((n, r) => n + r.ink * r.text.length, 0) / inkN : null,
+    icons: runs.filter((r) => r.icon).length,
+    glyphs: runs.filter((r) => r.glyph === 'sep').length,
     y: main.y,
     x0: kept[0].x0,
     x1: kept.at(-1).x1,
@@ -354,13 +366,16 @@ function isContactLine(line, links) {
   return typed.length > 0 && typed.length >= tokens.length * 0.34;
 }
 
-function parseHeader(lines, links) {
+function parseHeader(lines, links, meta = {}) {
   const header = { name: '', headline: '', contacts: [] };
   if (!lines.length) return header;
   const candidates = lines.slice(0, 6).filter((l) => !isContactLine(l, links) && letters(l.cells[0].text).length >= 2);
   const nameLine = candidates.reduce((a, l) => (l.size > a.size + 0.5 ? l : a), candidates[0] || lines[0]);
   const nameCell = nameLine.cells[0];
   header.name = isUpper(nameCell.text) ? titleCase(nameCell.text) : nameCell.text;
+  meta.nameLine = nameLine;
+  meta.headlineLines = [];
+  meta.contactLines = [];
   const headline = [];
   let lastHeadSize = 0;
   for (const line of lines) {
@@ -369,16 +384,21 @@ function parseHeader(lines, links) {
     const tokens = contactTokens(rest);
     const contacts = tokens.map((t) => ({ t, c: toContact(t, rest, links) }));
     const typed = contacts.filter((x) => x.c?.type).length;
+    const before = header.contacts.length;
+    const kept = () => { if (header.contacts.length > before) meta.contactLines.push({ line, count: header.contacts.length - before }); };
     if (typed && typed >= tokens.length * 0.34) {
       for (const { t, c } of contacts) {
         if (!c) continue;
-        if (!c.type && t.alone && !isPlace(c.value)) { headline.push(c.value); continue; }
+        if (!c.type && t.alone && !isPlace(c.value)) { headline.push(c.value); meta.headlineLines.push(line); continue; }
         const type = c.type || (looksLikePlace(c.value) && !header.contacts.some((x) => x.type === 'location') ? 'location' : 'other');
         header.contacts.push({ id: uid(), type, value: c.value });
       }
+      kept();
     } else if (tokens.length > 1 && tokens.every((t) => looksLikePlace(t.text) || classify(t.text)?.type)) {
       for (const t of tokens) header.contacts.push({ id: uid(), type: classify(t.text)?.type || 'location', value: classify(t.text)?.value || t.text });
+      kept();
     } else {
+      if (line !== nameLine) meta.headlineLines.push(line);
       const text = rest.cells.map((c) => c.text).join(' · ');
       if (headline.length && Math.abs(rest.size - lastHeadSize) < 0.3) headline[headline.length - 1] += ` ${text}`;
       else headline.push(text);
@@ -736,7 +756,7 @@ const NOISE = /^(page\s*)?\d+\s*(\/|of)\s*\d+$|^\d{1,2}$|^[_\-—–=~.·•\s]{
 
 // pages: [{ width, height, runs: [{ text, x0, x1, y, size, font, bold?, italic?, sc? }], links: [{ x0, y0, x1, y1, url }] }]
 // y grows downwards; y is the text baseline. Returns { doc, template, stats }.
-export function readResume(pages, { ocr = false, debug = null } = {}) {
+export function readResume(pages, { ocr = false, debug = null, raster = null } = {}) {
   const fonts = { serif: 0, sans: 0 };
   const links = [];
   pages.forEach((p, i) => {
@@ -744,7 +764,10 @@ export function readResume(pages, { ocr = false, debug = null } = {}) {
     for (const r of p.runs) {
       const st = r.font != null ? fontStyle(r.font) : {};
       r.bold ??= !!st.bold; r.italic ??= !!st.italic; r.sc ??= !!st.sc;
-      if (st.icon || r.glyph === 'sep' || (PUA.test(r.text) && r.text.trim().length <= 2)) { r.glyph = 'sep'; r.text = '•'; }
+      if (st.icon || r.glyph === 'sep' || (PUA.test(r.text) && r.text.trim().length <= 2)) {
+        if (st.icon || PUA.test(r.text) || ocr) r.icon = true;
+        r.glyph = 'sep'; r.text = '•';
+      }
       if (ocr) r.size = Math.round(r.size); // OCR sizes are estimates: compare them coarsely
       if (r.font != null && !st.icon) fonts[st.serif ? 'serif' : 'sans'] += r.text.length;
     }
@@ -775,7 +798,7 @@ export function readResume(pages, { ocr = false, debug = null } = {}) {
   for (const l of lines) {
     if (headings.has(l)) {
       seen.add(l.col);
-      current = { title: l.text, lines: [] };
+      current = { title: l.text, lines: [], head: l };
       sections.push(current);
       continue;
     }
@@ -786,13 +809,16 @@ export function readResume(pages, { ocr = false, debug = null } = {}) {
     else current.lines.push(l);
   }
 
-  const header = parseHeader(headerLines, links);
+  const headerMeta = {};
+  const header = parseHeader(headerLines, links, headerMeta);
+  const secMeta = [];
   const doc = { header, sections: [] };
   for (const s of sections) {
     const named = sectionTypeOf(s.title);
     // ALL-CAPS titles read better in title case; OCR also mixes cases ("ProJects").
     const title = isUpper(s.title) || (ocr && /\p{Ll}\p{Lu}/u.test(s.title)) ? titleCase(s.title.replace(/:$/, '')) : s.title.replace(/:$/, '');
     if (named?.type === 'contact') {
+      headerMeta.contactSection = { title, head: s.head, lines: s.lines };
       for (const l of s.lines) {
         for (const t of contactTokens(l)) {
           const c = toContact(t, l, links);
@@ -804,16 +830,29 @@ export function readResume(pages, { ocr = false, debug = null } = {}) {
     }
     if (!s.lines.length) continue;
     const type = named?.type || guessType(s.lines);
-    doc.sections.push(buildSection(type, title, s.lines, ctx));
+    const built = buildSection(type, title, s.lines, ctx);
+    doc.sections.push(built);
+    secMeta.push({ section: built, head: s.head, lines: s.lines });
   }
   if (!header.contacts.length) header.contacts.push({ id: uid(), type: 'email', value: '' });
 
   const template = guessTemplate({ fonts, rails: railed.rails, bodySize, heads: ctx.heads });
+  const oneLine = ctx.heads.length >= 2 && ctx.heads.filter((n) => n <= 1).length / ctx.heads.length > 0.7;
+  let style = null;
+  try {
+    style = readStyle({
+      pages, lines, headings, headerLines, header: headerMeta, sections: secMeta, bodySize, ocr, raster, template, oneLine,
+      serif: fonts.serif + fonts.sans ? fonts.serif >= fonts.sans : null, isBullet: (l) => bulletText(l) != null,
+    });
+  } catch (err) {
+    if (debug) debug.styleError = err;
+  }
   const entries = doc.sections.reduce((n, s) => n + (SECTION_TYPES[s.type].kind === 'entries' ? s.items.length : 0), 0);
   const bullets = doc.sections.reduce((n, s) => n + (s.items || []).reduce((m, i) => m + (i.bullets?.length || 0), 0), 0);
   return {
     doc,
     template,
+    style,
     stats: { pages: pages.length, lines: lines.length, sections: doc.sections.length, entries, bullets, ocr, columns: lines.some((l) => l.col === 2) },
   };
 }

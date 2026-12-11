@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { readResume, isDateLike, sectionTypeOf, fontStyle, titleCase, pickAccent } from '../js/resume-reader.js';
 import { sampleDoc } from '../js/sections.js';
+import { renderTemplate } from '../js/templates.js';
+import { fontFamilyOf } from '../js/font-map.js';
 
 const verbose = process.argv.includes('--verbose');
 const dir = new URL('./fixtures/runs/', import.meta.url).pathname;
@@ -133,6 +135,83 @@ test('low-resolution scan of a LaTeX résumé (OCR)', () => {
   const job = entry(doc, 'Experience');
   assert.deepEqual([job.title, job.subtitle], ['Software Engineer', 'Acme Corp']);
   assert.equal(job.bullets.length, 2);
+});
+
+// ---- the look of the upload, for the "Original" template ----
+// (Colours, rules and shaded bars come from page pictures in the browser;
+// these runs-only tests check what the text alone tells.)
+
+test('font names map to LaTeX font families', () => {
+  const cases = {
+    'ABCDEF+Calibri-Bold': 'calibri', TimesNewRomanPSMT: 'times', ArialMT: 'helvetica', 'LMRoman10-Regular': 'lmodern', CMBX12: 'lmodern',
+    'LMSans10-Bold': 'lmsans', 'XCharter-Roman': 'charter', 'Lato-Regular': 'lato', 'Roboto-Medium': 'roboto', 'OpenSans-Regular': 'opensans',
+    'SourceSansPro-Regular': 'sourcesans', 'EBGaramond-Regular': 'garamond', 'Georgia-Bold': 'georgia', 'Cambria': 'cambria', 'FontAwesome5Free-Solid': null,
+  };
+  for (const [name, fam] of Object.entries(cases)) assert.equal(fontFamilyOf(name), fam, name);
+  assert.equal(fontFamilyOf('MysterySerif-Regular', true), 'times');
+});
+
+test('style: page, margins, fonts and sizes of the Modern template', () => {
+  const { style: st } = read('template-modern');
+  assert.deepEqual(st.paper, { w: 595.3, h: 841.9 });
+  assert.equal(st.font.family, 'lato');
+  assert.equal(st.font.size, 10);
+  assert.ok(Math.abs(st.font.lead - 12) < 0.3, st.font.lead);
+  for (const k of ['l', 'r']) assert.ok(Math.abs(st.margin[k] - 43.2) < 1.5, `${k} ${st.margin[k]}`); // 0.6in
+  assert.ok(Math.abs(st.name.size - 26) < 0.6 && st.name.bold, JSON.stringify(st.name));
+  assert.ok(st.heading.bold && st.heading.caps && Math.abs(st.heading.size - 12) < 0.6);
+  assert.equal(st.entry.layout, 'two');
+  assert.ok(st.entry.title.bold && Math.abs(st.entry.title.size - 12) < 0.6);
+  assert.ok(st.contacts.icons);
+});
+
+test('style: left-rail headings (Elegant) and one-line entries (Compact)', () => {
+  const el = read('template-elegant').style;
+  assert.ok(el.heading.rail, 'rail headings');
+  assert.equal(el.heading.rail.align, 'right');
+  assert.ok(Math.abs(el.heading.rail.bodyX - 121.9) < 2, el.heading.rail.bodyX); // left margin 4.3cm
+  assert.equal(el.font.family, 'charter');
+  const co = read('template-compact').style;
+  assert.equal(co.entry.layout, 'one');
+  assert.deepEqual(co.paper, { w: 612, h: 792 });
+  assert.equal(co.contacts.sep, '|');
+});
+
+test('style: sidebar columns keep their sections and the contact block', () => {
+  const { doc, style: st } = read('sidebar-twocol');
+  assert.equal(st.columns.side, 'left');
+  assert.ok(st.columns.ratio > 0.2 && st.columns.ratio < 0.4, st.columns.ratio);
+  assert.deepEqual(doc.sections.filter((s) => s.side).map((s) => s.title), ['Skills', 'Languages', 'Interests']);
+  assert.equal(st.contacts.layout, 'section');
+  const tex = renderTemplate(doc, 'original', { style: st });
+  assert.match(tex, /\\begin\{paracol\}\{2\}/);
+  const side = tex.slice(tex.indexOf('\\begin{paracol}'), tex.indexOf('\\switchcolumn'));
+  assert.ok(side.includes('{Contact}') && side.includes('{Skills}') && !side.includes('{Experience}'));
+});
+
+test('style: dates in a left column (moderncv) and word-processor headings', () => {
+  const mc = read('moderncv-style').style;
+  assert.equal(mc.entry.layout, 'dateleft');
+  assert.ok(mc.entry.dateWidth > 40 && mc.entry.dateWidth < 80, mc.entry.dateWidth);
+  const ws = read('word-style').style;
+  assert.equal(ws.font.family, 'helvetica');
+  assert.ok(ws.heading.caps && ws.heading.bold);
+  assert.equal(ws.contacts.sep, '|');
+  assert.deepEqual(ws.contacts.breaks, [4]);
+});
+
+test('Original template: LaTeX carries the measured page and type', () => {
+  const { doc, style: st } = read('template-modern');
+  const tex = renderTemplate(doc, 'original', { style: st, accent: '#1F5F8B' });
+  assert.match(tex, /paperwidth=595\.3pt,paperheight=841\.9pt/);
+  assert.match(tex, /\\usepackage\[default\]\{lato\}/);
+  assert.match(tex, /\\renewcommand\{\\normalsize\}\{\\fontsize\{10pt\}\{12pt\}/);
+  assert.match(tex, /\\newcommand\{\\cvsection\}/);
+  assert.match(tex, /\\definecolor\{accent\}\{HTML\}\{1F5F8B\}/);
+  assert.ok(tex.includes('Senior Product Designer') && tex.includes('\\begin{cvitems}'));
+  assert.ok(!/\\(bfseries|itshape|scshape|selectfont)[A-Za-z]/.test(tex.replace(/\\selectfont\\/g, '')), 'no font switch runs into the text');
+  // Without a measured style, "original" falls back to a normal template.
+  assert.match(renderTemplate(doc, 'original', {}), /template: Classic/);
 });
 
 console.log(`${passed} tests passed`);

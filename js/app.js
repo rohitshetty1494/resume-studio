@@ -1,7 +1,7 @@
 import { h, icon, download, refitAll } from './dom.js';
 import { store } from './store.js';
 import { SECTION_TYPES, newSection, sampleDoc, blankDoc, uid } from './sections.js';
-import { TEMPLATES, renderTemplate } from './templates.js';
+import { TEMPLATES, ORIGINAL, renderTemplate } from './templates.js';
 import { importProject, joinDocument, newSourceSection, isTextPath, splitDocument } from './latex-import.js';
 import { compile, DEFAULT_ENDPOINT, bytesToBase64, isPublicEndpoint } from './compile.js';
 import { quota } from './quota.js';
@@ -52,13 +52,23 @@ function relTime(ts) {
 const slug = (s) => (s || 'resume').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'resume';
 
 function sourceOf(p) {
-  if (p.kind === 'builder') return renderTemplate(p.builder.doc, p.builder.template, { accent: p.builder.accent });
+  if (p.kind === 'builder') return renderTemplate(p.builder.doc, p.builder.template, { accent: p.builder.accent, style: p.builder.style });
   return joinDocument(p.latex.doc);
+}
+
+// The "Original" template exists only for résumés read from a PDF or picture.
+const hasOriginalLook = (b) => b.template === 'original' && !!b.style;
+function templateName(b) {
+  return hasOriginalLook(b) ? ORIGINAL.name : TEMPLATES[b.template]?.name || 'Classic';
+}
+function defaultAccent(b) {
+  if (hasOriginalLook(b)) return b.style.accent && b.style.accent !== '#000000' ? b.style.accent : '#000000';
+  return (TEMPLATES[b.template] || TEMPLATES.classic).defaultAccent;
 }
 
 function describe(p) {
   return p.kind === 'builder'
-    ? `${p.original ? `From ${p.builder.imported?.ocr ? 'picture' : 'PDF'}` : 'Builder'} · ${TEMPLATES[p.builder.template]?.name || 'Classic'}`
+    ? `${p.original ? `From ${p.builder.imported?.ocr ? 'picture' : 'PDF'}` : 'Builder'} · ${templateName(p.builder)}`
     : `LaTeX · ${p.latex.compiler}`;
 }
 
@@ -147,7 +157,7 @@ function renderLive() {
   liveFrame = requestAnimationFrame(() => {
     const p = state.project;
     if (!p || p.kind !== 'builder') return;
-    const page = renderLiveHtml(p.builder.doc, p.builder.template, p.builder.accent);
+    const page = renderLiveHtml(p.builder.doc, p.builder.template, p.builder.accent, p.builder.style);
     const holder = $('#live-scale');
     holder.replaceChildren(page);
     fitLive();
@@ -688,9 +698,16 @@ function renderTemplatePanel() {
   }
   $('#template-heading').textContent = 'Template';
   const b = p.builder;
-  const accent = b.accent || TEMPLATES[b.template].defaultAccent;
+  const accent = b.accent || defaultAccent(b);
+  const originalCard = b.style ? h('button', {
+    type: 'button', role: 'radio', 'aria-checked': String(b.template === 'original'), class: 'tpl-card tpl-original', title: ORIGINAL.description,
+    onclick: () => { b.template = 'original'; b.accent = null; commit({ structural: true }); },
+  },
+  b.style.thumb ? h('img', { src: b.style.thumb, alt: '' }) : h('span', { class: 'tpl-ph' }, 'Aa'),
+  h('span', {}, 'Original')) : null;
   panel.replaceChildren(
     h('div', { class: 'tpl-grid', role: 'radiogroup', 'aria-label': 'Template' },
+      originalCard,
       Object.values(TEMPLATES).map((t) => h('button', {
         type: 'button', role: 'radio', 'aria-checked': String(b.template === t.id), class: 'tpl-card', title: t.description,
         onclick: () => { b.template = t.id; b.accent = null; commit({ structural: true }); },
@@ -856,7 +873,7 @@ async function importVisual(fileList) {
       name: files[0].name.replace(/\.[^.]+$/, ''),
       kind: 'builder',
       builder: {
-        doc: res.doc, template: res.template, accent: res.accent,
+        doc: res.doc, template: res.style ? 'original' : res.template, accent: res.style ? null : res.accent, style: res.style || null,
         imported: { from: files.map((f) => f.name).join(', '), ocr: res.stats.ocr, confidence: res.stats.confidence, template: res.template },
       },
       original: { files: res.originals },

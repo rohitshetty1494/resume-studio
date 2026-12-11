@@ -212,6 +212,9 @@ details.menu > summary::-webkit-details-marker { display: none; }
 }
 .tpl-card img { width: 100%; aspect-ratio: 210 / 297; object-fit: cover; object-position: top; border-radius: 4px; border: 1px solid var(--line); background: #fff; }
 .tpl-card:hover { border-color: var(--line-2); }
+.tpl-card.tpl-original { position: relative; }
+.tpl-card.tpl-original::after { content: "Your file"; position: absolute; top: 10px; left: 10px; padding: 1px 6px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 10px; font-weight: 650; letter-spacing: .02em; }
+.tpl-ph { display: grid; place-items: center; width: 100%; aspect-ratio: 210 / 297; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--muted); font-size: 22px; }
 .tpl-card[aria-checked="true"], .tpl-card:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .tpl-card input { position: absolute; opacity: 0; pointer-events: none; }
 .tpl-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }

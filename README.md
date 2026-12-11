@@ -16,7 +16,13 @@ then open http://localhost:4173/.
 ## What it does
 
 - **Left panel**: résumé files (new, upload, rename, duplicate, back up, delete),
-  a searchable library of sections to add, and the template picker.
+  a searchable library of sections to add, and the template picker. At first
+  only the sample résumé exists, with large New and Upload buttons; once a
+  résumé has been made or uploaded they become + and upload icons beside the
+  panel title.
+- **Layout**: the border between the editor and the preview can be dragged
+  (it shows on hover; arrow keys move it when focused, double-click resets).
+  Editor fields wrap long text and grow taller instead of running off the side.
 - **Builder résumés**: a pinned header plus section tiles. Sections, entries,
   bullets, contacts and skill rows can all be reordered by dragging the grip or
   with the up/down buttons, and hidden, duplicated or deleted. Undo/redo covers
@@ -35,9 +41,13 @@ then open http://localhost:4173/.
   contain its LaTeX, so it cannot be copied exactly. It is read instead and
   rebuilt as an editable builder résumé: name, headline, contact details,
   sections, entries (title, company, dates, place), bullets with their bold
-  and italic words, skill rows and links. The closest template and the
-  accent colour are picked from the file. The upload is kept under
-  **Original** in the preview to compare against. See below for how it works.
+  and italic words, skill rows and links. Its look is measured too and becomes
+  the **Original** template (picked by default, shown first under Template
+  with a picture of the upload's first page): page size and margins, fonts,
+  type sizes, line spacing, colours, heading rules and shaded bars, rail
+  headings, entry layout, bullet glyphs and indents, and sidebar columns. The
+  upload is kept under **Original** in the preview to compare against. See
+  below for how it works.
 - **Preview**: builder résumés get an instant HTML **Live** view of the chosen
   template that updates on every keystroke. The **PDF** view is the real
   LaTeX output. Uploaded LaTeX is always shown as the real PDF.
@@ -66,9 +76,37 @@ only to the compile server.
   parsed by kind: entries with one- or two-line headers, bullets (drawn as
   characters or only indented), skill rows, lists and paragraphs.
 
-Limits: the built-in templates are one-column, so a sidebar becomes ordinary
-sections, and OCR can misread characters (the import banner shows its
-confidence). Check the result against **Original**.
+### The Original template
+
+`js/style-reader.js` measures the upload while it is read, and
+`originalTemplate()` in `js/templates.js` turns the measurements into LaTeX
+(`renderOriginalHtml()` in `js/live-preview.js` is its Live twin):
+
+- **From the text**: paper size, margins, body size and line spacing (from
+  lines that continue a paragraph), sizes and styles of the name, headline,
+  contacts (separators, icons, line breaks), headings, entry titles, subtitles,
+  dates and places; one-line, two-line or date-column entries; bullet glyph,
+  label and text indents, and the gaps between items, entries and sections,
+  all as distances between baselines. PDF font names are mapped to the same
+  or a metric-compatible LaTeX font (`js/font-map.js`: Calibri → Carlito,
+  Cambria → Caladea, Arial → Helvetica, Georgia → Gelasio, Lato, Roboto,
+  Charter, Latin Modern, Garamond, …).
+- **From a picture of each page** (pdf.js renders the PDF; OCR'd pictures are
+  used as they are): text colours, ruled lines (position, weight, colour, full
+  width or under the text), shaded heading bars, header banners and sidebar
+  panels. For pictures, type sizes come from the ink height of the words and
+  bold from the stroke width, as OCR reports neither.
+- **Columns**: a sidebar keeps its sections (and a sidebar "Contact" block)
+  in a `paracol` column of the measured width.
+
+Distances are set baseline to baseline in LaTeX, so lines land where they were.
+The fonts must exist in TeX Live, so an unusual font is replaced by the nearest
+common one; the Live view uses the fonts this browser has, and the PDF view
+shows the exact result.
+
+Limits: OCR can misread characters (the import banner shows its confidence),
+and decorations beyond rules, bars and panels (photos, icons drawn as
+pictures, skill meters) are not copied. Check the result against **Original**.
 
 ## Compiling and the public quota
 
@@ -96,11 +134,13 @@ servers are used without pacing.
 | `js/builder-editor.js` | Builder tiles (header, sections, entries, bullets) |
 | `js/latex-editor.js` | Tiles for uploaded LaTeX (Fields / LaTeX views, full source) |
 | `js/latex-import.js` | Splitting, `\input` flattening, field extraction, compiler detection |
-| `js/templates.js` | Builder → LaTeX templates (Classic, Modern, Compact, Elegant) |
+| `js/templates.js` | Builder → LaTeX templates (Classic, Modern, Compact, Elegant, and Original built from an upload's measurements) |
 | `js/live-preview.js`, `css/live.css` | HTML twin of each template for the Live view |
 | `js/compile.js`, `js/quota.js` | Compile client and quota pacing |
-| `js/visual-import.js` | PDF text layer and OCR → text runs; the original kept for comparison |
+| `js/visual-import.js` | PDF text layer and OCR → text runs; page pictures measured (colours, rules, shaded bars, stroke width); the original kept for comparison |
 | `js/resume-reader.js` | Text runs → builder résumé (lines, columns, header, sections, entries) |
+| `js/style-reader.js` | Measures an upload's look (page, fonts, sizes, colours, rules, spacing, columns) for the Original template |
+| `js/font-map.js` | PDF font names → LaTeX font packages and CSS font stacks |
 | `js/preview.js` | pdf.js rendering without flicker |
 | `vendor/` | pdf.js 6.5 (Apache-2.0), fflate 0.8 (MIT), Tesseract.js 7.0 with its core and English data (Apache-2.0) |
 | `tools/` | Tests, fixtures and the template compile script |
@@ -111,7 +151,7 @@ servers are used without pacing.
 ```bash
 node tools/test-import.mjs   # importer: exact round-trips, fields, reordering
 node tools/test-quota.mjs    # quota windows and pacing
-node tools/test-reader.mjs   # PDFs and pictures read back (templates must give the sample résumé exactly)
+node tools/test-reader.mjs   # PDFs and pictures read back (templates must give the sample résumé exactly), and their measured look
 python3 -m http.server 4173 &
 node tools/e2e.mjs           # browser (needs Playwright), compiler mocked; add --real for one real compile
 node tools/compile-templates.mjs /tmp/tpl --thumbs   # 4 real compiles

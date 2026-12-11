@@ -259,7 +259,7 @@ await page.waitForSelector('.banner.import', { timeout: 30000 });
 assert.equal(await fullName(), 'Priya Shah');
 assert.match(await liveText(), /Lakeshore General Hospital/);
 assert.match(await liveText(), /Clinical Informatics Specialist/);
-assert.match(await page.textContent('#file-list [aria-current="true"]'), /From PDF · Modern/);
+assert.match(await page.textContent('#file-list [aria-current="true"]'), /From PDF · Original/);
 assert.equal(await page.locator('.tiles > .tile').count(), 5);
 await page.click('.banner.import >> text=Compare with original');
 await page.waitForSelector('#original-pages canvas.pdf-page');
@@ -267,7 +267,27 @@ assert.equal(await page.isVisible('#original-scroll'), true);
 await page.screenshot({ path: join(OUT, 'pdf-import-original.png') });
 await page.click('#preview-seg [data-preview="live"]');
 await settle();
-step('PDF upload rebuilt as an editable résumé (5 sections, Modern); Original shows the uploaded PDF');
+step('PDF upload rebuilt as an editable résumé (5 sections); Original shows the uploaded PDF');
+
+// The upload's own look is a template: picked by default, with a picture of the page.
+{
+  const card = page.locator('.tpl-card.tpl-original');
+  assert.equal(await card.getAttribute('aria-checked'), 'true');
+  assert.match(await card.locator('img').getAttribute('src'), /^data:image\/jpeg;base64,/);
+  assert.equal(await page.locator('#live-scale .lp-original').count(), 1);
+  const tex = lastMain();
+  assert.match(tex, /template: Original/);
+  assert.match(tex, /\\usepackage\{helvet\}/);
+  assert.match(tex, /paperwidth=595(\.\d+)?pt/);
+  assert.match(tex, /Clinical Informatics Specialist/);
+  await editAndCompile(() => page.click('.tpl-card[title^="Centred serif"]'));
+  assert.match(lastMain(), /template: Classic/);
+  assert.match(await page.textContent('#file-list [aria-current="true"]'), /From PDF · Classic/);
+  await editAndCompile(() => card.click());
+  assert.match(lastMain(), /template: Original/);
+  await page.screenshot({ path: join(OUT, 'original-template.png') });
+  step('the upload\'s look is the "Original" template (picked by default; switching away and back works)');
+}
 
 const ocrStart = Date.now();
 await page.setInputFiles('#file-input', FIX + 'img/word-style-screenshot.png');
