@@ -195,7 +195,21 @@ export function renderBuilder(root, ctx) {
     ];
   }
 
+  // After a PDF or picture import: say what happened and offer the original.
+  const imp = ctx.project.builder.imported;
+  const importNote = imp && !imp.dismissed ? h('div', { class: 'banner import' },
+    h('span', {},
+      h('strong', {}, `Rebuilt from ${imp.from}. `),
+      imp.ocr
+        ? `The text was recognised from the picture${imp.confidence ? ` (${imp.confidence}% average confidence)` : ''}, so check names, numbers and dates. `
+        : 'The words, sections and order were read from the PDF. ',
+      'A PDF or picture does not contain its LaTeX, so the layout now comes from the closest template; pick another one under Template if you prefer.'),
+    ctx.project.original ? h('button', { type: 'button', class: 'btn', onclick: () => ctx.showOriginal() }, 'Compare with original') : null,
+    h('button', { type: 'button', class: 'btn ghost', onclick: () => { imp.dismissed = true; ctx.commit({ structural: true, silent: true }); } }, 'Dismiss'),
+  ) : null;
+
   root.replaceChildren(
+    importNote,
     h('p', { class: 'format-tip' }, 'Formatting: ', h('code', {}, '**bold**'), ' ', h('code', {}, '*italic*'), ' ', h('code', {}, '[text](url)')),
     header,
     list,

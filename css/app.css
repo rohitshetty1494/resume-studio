@@ -227,6 +227,9 @@ details.menu > summary::-webkit-details-marker { display: none; }
   background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--ok); border-radius: 8px;
 }
 .banner.warn { border-left-color: var(--warn); }
+.banner.import { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border-left-color: var(--accent); }
+.banner.import > span { flex: 1 1 260px; }
+.banner.import .btn { height: 30px; padding: 0 10px; font-size: 12px; }
 .empty-note { color: var(--muted); font-size: 13px; padding: 8px 2px; }
 
 .tiles { display: grid; gap: 10px; margin-top: 10px; }
@@ -349,6 +352,7 @@ details.menu > summary::-webkit-details-marker { display: none; }
 
 .preview-scroll { flex: 1; overflow: auto; position: relative; }
 .pages { display: grid; justify-items: center; gap: 18px; padding: 24px; }
+.original-img { display: block; max-width: none; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .08); }
 .pdf-page { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .08); }
 .preview-empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--muted); }
 .spinner { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
@@ -382,6 +386,16 @@ body.file-drag .drop-overlay { display: grid; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { background: var(--err); }
 .toast.warn { background: #7a5200; }
+
+/* progress while a PDF or picture is read */
+.busy { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(31, 29, 26, .28); }
+.busy[hidden] { display: none; }
+.busy-card { display: flex; gap: 14px; align-items: flex-start; width: min(380px, calc(100vw - 32px)); padding: 18px 20px; border-radius: 12px; background: var(--panel); box-shadow: 0 20px 60px rgba(0, 0, 0, .25); }
+.busy-card .spinner { flex: none; margin-top: 2px; }
+.busy-text { display: grid; gap: 4px; flex: 1; font-size: 13px; color: var(--ink-2); }
+.busy-text strong { color: var(--ink); font-size: 14px; }
+.busy-bar { height: 4px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.busy-bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 
 dialog {
   width: min(820px, calc(100vw - 32px)); max-height: calc(100vh - 40px); padding: 22px 24px;

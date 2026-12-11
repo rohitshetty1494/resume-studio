@@ -27,6 +27,7 @@ const state = {
 };
 
 const preview = new Preview($('#preview-scroll'), $('#pages'));
+const originalPreview = new Preview($('#original-scroll'), $('#original-pages'));
 
 // ---------- helpers ----------
 
@@ -57,7 +58,7 @@ function sourceOf(p) {
 
 function describe(p) {
   return p.kind === 'builder'
-    ? `Builder · ${TEMPLATES[p.builder.template]?.name || 'Classic'}`
+    ? `${p.original ? `From ${p.builder.imported?.ocr ? 'picture' : 'PDF'}` : 'Builder'} · ${TEMPLATES[p.builder.template]?.name || 'Classic'}`
     : `LaTeX · ${p.latex.compiler}`;
 }
 
@@ -171,20 +172,71 @@ new ResizeObserver(() => fitLive()).observe($('#live-scroll'));
 
 function setPreviewMode(mode) {
   const p = state.project;
-  if (p?.kind !== 'builder') mode = 'pdf';
+  if (mode === 'original' && !p?.original) mode = 'live';
+  if (p?.kind !== 'builder' && mode !== 'original') mode = 'pdf';
   state.previewMode = mode;
   $('#preview-seg').hidden = p?.kind !== 'builder';
+  $('#btn-original').hidden = !p?.original;
   document.querySelectorAll('#preview-seg [data-preview]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preview === mode)));
   $('#live-scroll').hidden = mode !== 'live';
   $('#preview-scroll').hidden = mode !== 'pdf';
+  $('#original-scroll').hidden = mode !== 'original';
   if (mode === 'live') {
     renderLive();
+  } else if (mode === 'original') {
+    showOriginal();
   } else {
     $('#page-count').textContent = preview.pageCount ? `${preview.pageCount} page${preview.pageCount === 1 ? '' : 's'}` : '';
     // Looking at the PDF is a request to see it current.
     if (pdfStale()) runCompile({ manual: true });
   }
 }
+
+// ---------- the uploaded original (PDF and picture imports) ----------
+
+let originalFor = null;
+const IMG_PAGE_PT = 600; // pictures are zoomed as if they were a page this wide
+
+function base64Bytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function showOriginal() {
+  const p = state.project;
+  const files = p?.original?.files || [];
+  $('#page-count').textContent = files.length ? 'Your upload' : '';
+  if (originalFor === p.id) { fitOriginalImages(); return; }
+  originalFor = p.id;
+  const pdf = files.find((f) => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name));
+  try {
+    if (pdf) {
+      await originalPreview.show(base64Bytes(pdf.base64).buffer);
+      if (state.zoom !== 'fit') originalPreview.setZoom(state.zoom);
+    } else {
+      originalPreview.clear();
+      $('#original-pages').replaceChildren(...files.map((f, i) => h('img', {
+        class: 'original-img', src: `data:${f.type || 'image/png'};base64,${f.base64}`,
+        alt: files.length > 1 ? `Uploaded picture ${i + 1} of ${files.length}` : 'Uploaded picture',
+        onload: fitOriginalImages,
+      })));
+      fitOriginalImages();
+    }
+  } catch (err) {
+    console.error(err);
+    $('#original-pages').replaceChildren(h('p', { class: 'empty-note' }, 'The original file could not be shown.'));
+  }
+}
+
+function fitOriginalImages() {
+  const avail = $('#original-scroll').clientWidth - 48;
+  for (const img of document.querySelectorAll('#original-pages .original-img')) {
+    img.style.width = `${Math.max(120, state.zoom === 'fit' ? avail : IMG_PAGE_PT * state.zoom)}px`;
+  }
+}
+new ResizeObserver(() => { if (state.previewMode === 'original') fitOriginalImages(); }).observe($('#original-scroll'));
 
 // ---------- compiling ----------
 //
@@ -210,7 +262,7 @@ function scheduleCompile(idle) {
   if (!state.project) return;
   if (!pdfStale()) { setStatus('ok', 'PDF up to date'); showErrors(null); return; }
   if (compileKey(state.project) === state.lastFailedKey) return;
-  const builderLive = state.project.kind === 'builder' && state.previewMode === 'live';
+  const builderLive = state.project.kind === 'builder' && state.previewMode !== 'pdf'; // PDF not on screen
   const pause = idle ?? (usingPublic() ? (builderLive ? 4000 : 2500) : 900);
   const at = Date.now() + pause;
   const next = usingPublic() ? quota.nextAllowed({ auto: true }) : { at: 0, wait: 0 };
@@ -428,7 +480,10 @@ function renderEditor() {
   const active = document.activeElement;
   const activeKey = active?.id;
   if (!state.project) { root.replaceChildren(); return; }
-  const ctx = { project: state.project, commit, confirm: confirmBox, ui: state.ui };
+  const ctx = {
+    project: state.project, commit, confirm: confirmBox, ui: state.ui,
+    showOriginal: () => { setPreviewMode('original'); showPreviewOnMobile(); },
+  };
   if (state.project.kind === 'builder') renderBuilder(root, ctx);
   else renderLatex(root, ctx);
   scroller.scrollTop = top;
@@ -602,6 +657,8 @@ async function openProject(id) {
   state.lastFailedKey = null;
   state.previewMode = p.kind === 'builder' ? 'live' : 'pdf';
   preview.clear();
+  originalPreview.clear();
+  originalFor = null;
   $('#preview-empty').hidden = false;
   $('#page-count').textContent = '';
   showErrors(null);
@@ -685,10 +742,64 @@ function pickFiles(mode) {
   input.click();
 }
 
+const PDF_RE = /\.pdf$/i;
+const IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+
+function setBusy(on, title = 'Reading your résumé') {
+  $('#busy').hidden = !on;
+  if (on) {
+    $('#busy-title').textContent = title;
+    $('#busy-step').textContent = 'Starting…';
+    $('#busy-bar').style.width = '0';
+  }
+}
+
+// A PDF or picture has no LaTeX inside, so it is read as text and rebuilt as
+// an editable builder résumé; the upload is kept to compare against.
+async function importVisual(fileList) {
+  const all = [...fileList].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const pdfs = all.filter((f) => PDF_RE.test(f.name));
+  const files = pdfs.length ? [pdfs[0]] : all;
+  setBusy(true, pdfs.length ? 'Reading your PDF' : files.length > 1 ? `Reading ${files.length} pictures` : 'Reading your picture');
+  try {
+    const { readResumeFiles } = await import('./visual-import.js');
+    const res = await readResumeFiles(files, {
+      onProgress: (step, frac) => {
+        $('#busy-step').textContent = step;
+        if (frac != null) $('#busy-bar').style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`;
+      },
+    });
+    const p = newProjectRecord({
+      name: files[0].name.replace(/\.[^.]+$/, ''),
+      kind: 'builder',
+      builder: {
+        doc: res.doc, template: res.template, accent: res.accent,
+        imported: { from: files.map((f) => f.name).join(', '), ocr: res.stats.ocr, confidence: res.stats.confidence, template: res.template },
+      },
+      original: { files: res.originals },
+    });
+    setBusy(false);
+    await addProject(p);
+    const n = res.doc.sections.length;
+    toast(`Read ${n} section${n === 1 ? '' : 's'} from ${files.length > 1 ? `${files.length} pictures` : files[0].name}. Compare with “Original” and fix anything that was misread.`);
+    if (all.length > files.length) setTimeout(() => toast(`Only ${files[0].name} was read; the other files were left out. Upload pictures on their own to read them as pages.`, 'warn'), 4000);
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function handleUpload(fileList, mode = 'import') {
   if (!fileList.length) return;
   try {
     const names = [...fileList].map((f) => f.name);
+    const visual = names.every((n) => PDF_RE.test(n) || IMAGE_RE.test(n));
+    // A picture the open LaTeX résumé uses (\includegraphics{photo}) is a project file, not a résumé.
+    const usedByLatex = state.project?.kind === 'latex'
+      && names.every((n) => sourceOf(state.project).includes(n.replace(/\.[^.]+$/, '')));
+    if (visual && mode !== 'add' && !usedByLatex) {
+      await importVisual(fileList);
+      return;
+    }
     if (names.length === 1 && /\.json$/i.test(names[0])) {
       const p = JSON.parse(await fileList[0].text());
       if (!p.kind || !(p.builder || p.latex)) throw new Error('This JSON is not a Resume Studio backup.');
@@ -698,10 +809,6 @@ async function handleUpload(fileList, mode = 'import') {
     }
     const files = await readUploads(fileList);
     const hasMain = files.some((f) => /\.tex$/i.test(f.path) && /\\documentclass/.test(f.text || ''));
-    const onlyPdfs = names.every((n) => /\.pdf$/i.test(n));
-    if (!hasMain && onlyPdfs && mode !== 'add') {
-      throw new Error('A PDF cannot be turned back into its exact LaTeX. Upload the .tex source instead (in Overleaf: Menu → Download → Source gives a .zip you can drop here).');
-    }
     if (mode === 'add' || (!hasMain && state.project?.kind === 'latex' && files.length)) {
       if (state.project?.kind !== 'latex') throw new Error('Extra files can only be added to an uploaded LaTeX résumé.');
       const res = state.project.latex.resources;
@@ -714,11 +821,8 @@ async function handleUpload(fileList, mode = 'import') {
       return;
     }
     if (!hasMain) {
-      if (names.some((n) => /\.pdf$/i.test(n))) {
-        throw new Error('A PDF cannot be turned back into its exact LaTeX. Upload the .tex source instead (in Overleaf: Menu → Download → Source gives a .zip you can drop here).');
-      }
-      if (names.some((n) => /\.docx?$/i.test(n))) throw new Error('Word files are not supported. Upload a .tex file or an Overleaf .zip.');
-      throw new Error('No LaTeX document found. Upload a .tex file (with \\documentclass) or a .zip of the project.');
+      if (names.some((n) => /\.docx?$/i.test(n))) throw new Error('Word files cannot be read directly. Save the résumé as a PDF in Word (File → Save As → PDF) and upload that.');
+      throw new Error('No résumé found. Upload a .tex file (with \\documentclass), an Overleaf .zip, a PDF or a picture.');
     }
     const imported = importProject(files);
     const base = imported.mainPath.split('/').pop().replace(/\.tex$/i, '');
@@ -811,6 +915,9 @@ $('#new-dialog form').addEventListener('submit', async (e) => {
 // ---------- wiring ----------
 
 function closeSidebarOnMobile() { document.body.classList.remove('sidebar-open'); }
+function showPreviewOnMobile() {
+  if (window.matchMedia('(max-width: 920px)').matches) document.querySelector('[data-view-btn="preview"]')?.click();
+}
 
 $('#btn-new').addEventListener('click', openNewDialog);
 $('#btn-upload').addEventListener('click', () => pickFiles('import'));
@@ -840,6 +947,10 @@ $('#dl-json').addEventListener('click', () => download(`${slug(state.project.nam
 document.querySelectorAll('.menu-pop button').forEach((b) => b.addEventListener('click', () => { b.closest('details').open = false; }));
 // Zoom is kept in PDF units (1 = 72 dpi) and shared by both views.
 function currentZoom() {
+  if (state.previewMode === 'original') {
+    const img = $('#original-pages .original-img');
+    return img ? img.getBoundingClientRect().width / IMG_PAGE_PT : (originalPreview.appliedScale || 1);
+  }
   if (state.previewMode === 'live') {
     const m = /scale\(([\d.]+)\)/.exec($('#live-scale').style.transform);
     return m ? Number(m[1]) * (96 / 72) : 1;
@@ -850,6 +961,8 @@ function setZoom(z) {
   state.zoom = z;
   fitLive();
   preview.setZoom(z);
+  originalPreview.setZoom(z);
+  fitOriginalImages();
 }
 $('#zoom-in').addEventListener('click', () => setZoom(Math.min(3, currentZoom() * 1.2)));
 $('#zoom-out').addEventListener('click', () => setZoom(Math.max(0.3, currentZoom() / 1.2)));

@@ -1,0 +1,52 @@
+% Fixture: a two-column résumé with a sidebar (minipages), fictional content.
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=1.4cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\newcommand{\head}[1]{\par\vspace{10pt}{\large\bfseries\MakeUppercase{#1}}\par\vspace{2pt}\hrule\vspace{6pt}}
+\newcommand{\job}[4]{\textbf{#1}\hfill #3\par{\itshape #2}\hfill{\itshape #4}\par\vspace{2pt}}
+\begin{document}
+{\fontsize{24}{28}\selectfont\bfseries Jordan Lee}\par\vspace{4pt}
+{\large Data Engineer}\par\vspace{12pt}
+\begin{minipage}[t]{0.30\textwidth}
+\head{Contact}
+jordan.lee@example.org\par
++44 20 7946 0958\par
+Manchester, UK\par
+\href{https://github.com/jordanlee}{github.com/jordanlee}\par
+\head{Skills}
+\textbf{Languages:} Python, SQL, Scala\par\vspace{3pt}
+\textbf{Data:} Spark, Airflow, dbt, Kafka\par\vspace{3pt}
+\textbf{Cloud:} AWS, Terraform\par
+\head{Languages}
+English: Native\par
+Spanish: Professional\par
+\head{Interests}
+Cycling, chess, community radio
+\end{minipage}\hfill
+\begin{minipage}[t]{0.64\textwidth}
+\head{Profile}
+Data engineer with six years of experience building reliable batch and streaming pipelines. I like boring, well-tested systems and clear documentation.
+\head{Experience}
+\job{Senior Data Engineer}{Northwind Analytics}{2021 -- Present}{Manchester}
+\begin{itemize}[leftmargin=12pt,itemsep=1pt,topsep=2pt]
+\item Rebuilt the nightly warehouse load in Airflow and dbt, cutting runtime from 5 hours to 70 minutes.
+\item Introduced data contracts for 14 upstream teams, reducing broken loads by 80\%.
+\end{itemize}
+\vspace{4pt}
+\job{Data Engineer}{Bluefin Logistics}{2018 -- 2021}{Leeds}
+\begin{itemize}[leftmargin=12pt,itemsep=1pt,topsep=2pt]
+\item Built a Kafka pipeline for 30k parcel events per minute.
+\item Mentored two graduate engineers.
+\end{itemize}
+\head{Education}
+\job{University of Leeds}{MSc Data Science}{2017 -- 2018}{Leeds}
+\job{University of York}{BSc Mathematics}{2014 -- 2017}{York}
+\end{minipage}
+\end{document}

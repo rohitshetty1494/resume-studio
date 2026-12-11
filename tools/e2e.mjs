@@ -229,10 +229,49 @@ await settle();
 assert.equal(await page.locator('#file-list .file').count(), 3);
 step('reload keeps all three résumés');
 
+// ---- PDF and picture imports: rebuilt as editable builder résumés ----
+const fullName = () => page.locator('#editor input').first().inputValue();
+const liveText = () => page.textContent('#live-scale');
+await page.setInputFiles('#file-input', FIX + 'pdf/word-style.pdf');
+await page.waitForSelector('.banner.import', { timeout: 30000 });
+assert.equal(await fullName(), 'Priya Shah');
+assert.match(await liveText(), /Lakeshore General Hospital/);
+assert.match(await liveText(), /Clinical Informatics Specialist/);
+assert.match(await page.textContent('#file-list [aria-current="true"]'), /From PDF · Modern/);
+assert.equal(await page.locator('.tiles > .tile').count(), 5);
+await page.click('.banner.import >> text=Compare with original');
+await page.waitForSelector('#original-pages canvas.pdf-page');
+assert.equal(await page.isVisible('#original-scroll'), true);
+await page.screenshot({ path: join(OUT, 'pdf-import-original.png') });
+await page.click('#preview-seg [data-preview="live"]');
+await settle();
+step('PDF upload rebuilt as an editable résumé (5 sections, Modern); Original shows the uploaded PDF');
+
+const ocrStart = Date.now();
+await page.setInputFiles('#file-input', FIX + 'img/word-style-screenshot.png');
+await page.waitForSelector('#busy:not([hidden])');
+await page.waitForFunction(() => document.querySelector('#busy').hidden && document.querySelector('.banner.import')?.textContent.includes('word-style-screenshot'), null, { timeout: 120000 });
+assert.equal(await fullName(), 'Priya Shah');
+assert.match(await liveText(), /Registered Nurse/);
+assert.match(await page.textContent('.banner.import'), /recognised from the picture \(\d+% average confidence\)/);
+await page.click('.banner.import >> text=Compare with original');
+await page.waitForSelector('#original-pages img.original-img');
+await page.click('.banner.import >> text=Dismiss');
+assert.equal(await page.locator('.banner.import').count(), 0);
+step(`picture read with OCR in the browser in ${((Date.now() - ocrStart) / 1000).toFixed(1)} s; Original shows the picture`);
+
+await page.setInputFiles('#file-input', FIX + 'pdf/scanned.pdf');
+await page.waitForFunction(() => document.querySelector('#busy').hidden && document.querySelector('.banner.import')?.textContent.includes('scanned.pdf'), null, { timeout: 120000 });
+assert.equal(await fullName(), 'Sam Rivera');
+assert.match(await page.textContent('.banner.import'), /recognised from the picture/);
+assert.match(await liveText(), /Software Engineer/);
+step('scanned PDF (pages are pictures, no text) falls back to OCR');
+
 writeFileSync(join(OUT, 'x.pdf'), '%PDF-1.4');
 await page.setInputFiles('#file-input', join(OUT, 'x.pdf'));
 await page.waitForSelector('.toast.show.error');
-step('PDF upload explains the .tex source is needed');
+assert.match(await page.textContent('#toast'), /could not be opened/);
+step('a damaged PDF gets a plain explanation');
 
 await page.click('#file-list .file >> nth=2 >> .file-open');
 await settle();
@@ -245,7 +284,7 @@ await page.screenshot({ path: join(OUT, 'mobile-preview.png') });
 step('mobile edit / preview views render');
 
 console.log(`real compiler requests: ${realCompiles}; screenshots in ${OUT}`);
-const unexpected = errors.filter((e) => !/Failed to load resource|A PDF cannot be turned back/.test(e));
+const unexpected = errors.filter((e) => !/Failed to load resource|could not be opened/.test(e));
 console.log(unexpected.length ? 'PAGE ERRORS:\n' + unexpected.join('\n') : 'no unexpected page errors');
 if (unexpected.length) process.exitCode = 1;
 await browser.close();
