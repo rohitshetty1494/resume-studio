@@ -49,12 +49,36 @@ export function iconButton(name, label, onClick, extra = {}) {
 }
 
 export function autosize(el) {
-  const fit = () => {
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight + 2}px`;
-  };
-  el.addEventListener('input', fit);
-  requestAnimationFrame(fit);
+  el.classList.add('autosize');
+  el.addEventListener('input', () => fitHeight(el));
+  requestAnimationFrame(() => fitHeight(el));
+  return el;
+}
+
+// Grows a textarea to show all of its text.
+export function fitHeight(el) {
+  if (!el.isConnected || !el.offsetParent) return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + 2}px`;
+}
+
+// Re-fits every auto-sized field under `root`, e.g. after the pane is resized.
+export function refitAll(root = document) {
+  for (const el of root.querySelectorAll('textarea.autosize')) fitHeight(el);
+}
+
+// A one-line value that wraps onto more lines when it is long: a textarea
+// that grows with its text, where Enter does not add a line break.
+export function lineField(attrs = {}) {
+  const el = autosize(h('textarea', { rows: 1, spellcheck: 'false', ...attrs, class: `line-field ${attrs.class || ''}`.trim() }));
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) e.preventDefault(); });
+  el.addEventListener('input', () => {
+    if (/[\r\n]/.test(el.value)) {
+      const at = el.selectionStart;
+      el.value = el.value.replace(/\s*[\r\n]+\s*/g, ' ');
+      el.setSelectionRange(Math.min(at, el.value.length), Math.min(at, el.value.length));
+    }
+  }, { capture: true });
   return el;
 }
 

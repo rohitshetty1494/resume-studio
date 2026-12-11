@@ -3,7 +3,7 @@
 // plain text); "LaTeX" view edits the tile's source directly. Nothing outside
 // what you edit is ever rewritten.
 
-import { h, icon, iconButton, autosize, sortable, moveItem } from './dom.js';
+import { h, icon, iconButton, autosize, lineField, sortable, moveItem } from './dom.js';
 import {
   extractFields, applyFieldEdit, isBalanced, refreshSectionTitle, latexToText, joinDocument, splitDocument,
 } from './latex-import.js';
@@ -26,10 +26,10 @@ export function renderLatex(root, ctx) {
         change();
       },
     });
-    root.replaceChildren(
+    root.replaceChildren(...[
       doc.structured ? null : h('p', { class: 'banner warn' }, 'This file has no \\begin{document}, so it is shown as plain source.'),
       ta,
-    );
+    ].filter(Boolean));
     return;
   }
 
@@ -83,7 +83,7 @@ export function renderLatex(root, ctx) {
       const id = `lf-${uid()}`;
       const input = multiline
         ? autosize(h('textarea', { id, rows: 1, value, spellcheck: 'true' }))
-        : h('input', { id, type: 'text', value, autocomplete: 'off' });
+        : lineField({ id, value, autocomplete: 'off' });
       input.addEventListener('input', () => {
         setText(applyFieldEdit(getText(), fields, idx, input.value));
         if (f.kind === 'title') {
@@ -154,7 +154,7 @@ export function renderLatex(root, ctx) {
     },
   });
 
-  root.replaceChildren(
+  root.replaceChildren(...[
     h('p', { class: 'banner' },
       h('strong', {}, `Imported from ${L.mainPath}. `),
       L.edited ? 'Compiled from your source with your edits applied.' : 'Compiled exactly as uploaded; nothing has been rewritten.',
@@ -163,5 +163,5 @@ export function renderLatex(root, ctx) {
     header,
     list,
     doc.sections.length ? null : h('p', { class: 'empty-note' }, 'No sections were detected. Use the LaTeX view, or “Full source” in the toolbar.'),
-  );
+  ].filter(Boolean));
 }

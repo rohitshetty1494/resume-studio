@@ -1,7 +1,7 @@
 // Editor for builder résumés: a pinned header card plus section tiles that can
 // be reordered (drag, or the up/down buttons), hidden, collapsed and edited.
 
-import { h, icon, iconButton, autosize, sortable, moveItem } from './dom.js';
+import { h, icon, iconButton, autosize, lineField, sortable, moveItem } from './dom.js';
 import { SECTION_TYPES, CONTACT_TYPES, newItem, uid } from './sections.js';
 
 // ctx: { project, commit({ structural }), confirm(msg) }
@@ -14,7 +14,7 @@ export function renderBuilder(root, ctx) {
     const id = `f-${uid()}`;
     const input = opts.multiline
       ? autosize(h('textarea', { id, rows: opts.rows || 1, placeholder: opts.placeholder || '', value }))
-      : h('input', { id, type: 'text', placeholder: opts.placeholder || '', value, autocomplete: 'off' });
+      : lineField({ id, placeholder: opts.placeholder || '', value, autocomplete: 'off' });
     input.addEventListener('input', () => onInput(input.value));
     if (opts.onKeyDown) input.addEventListener('keydown', opts.onKeyDown);
     return h('div', { class: `field ${opts.class || ''}` }, h('label', { for: id }, label), input);
@@ -35,8 +35,8 @@ export function renderBuilder(root, ctx) {
         'aria-label': 'Contact type',
         onchange: (e) => { c.type = e.target.value; restructure(); },
       }, Object.entries(CONTACT_TYPES).map(([k, t]) => h('option', { value: k, selected: k === c.type }, t.label))),
-      h('input', {
-        type: 'text', value: c.value, placeholder: CONTACT_TYPES[c.type]?.placeholder,
+      lineField({
+        value: c.value, placeholder: CONTACT_TYPES[c.type]?.placeholder,
         'aria-label': `${CONTACT_TYPES[c.type]?.label || 'Contact'} value`,
         oninput: (e) => { c.value = e.target.value; change(); },
       }),
@@ -173,8 +173,8 @@ export function renderBuilder(root, ctx) {
   function keyValueEditor(s, type) {
     const ul = h('ul', { class: 'rows kv' }, s.items.map((it, i) => h('li', { class: 'row' },
       grip('row'),
-      h('input', { type: 'text', class: 'kv-label', value: it.label, placeholder: type.labels.label, 'aria-label': type.labels.label, oninput: (e) => { it.label = e.target.value; change(); } }),
-      h('input', { type: 'text', value: it.value, placeholder: type.labels.value, 'aria-label': type.labels.value, oninput: (e) => { it.value = e.target.value; change(); } }),
+      lineField({ class: 'kv-label', value: it.label, placeholder: type.labels.label, 'aria-label': type.labels.label, oninput: (e) => { it.label = e.target.value; change(); } }),
+      lineField({ value: it.value, placeholder: type.labels.value, 'aria-label': type.labels.value, oninput: (e) => { it.value = e.target.value; change(); } }),
       ...mover(s.items, i, 'row'),
       iconButton('close', 'Remove row', () => { s.items.splice(i, 1); restructure(); }))));
     sortable(ul, { item: '.row', handle: '.grip', onMove: (a, b) => { moveItem(s.items, a, b); restructure(); } });
@@ -184,7 +184,7 @@ export function renderBuilder(root, ctx) {
   function listEditor(s) {
     const ul = h('ul', { class: 'rows' }, s.items.map((it, i) => h('li', { class: 'row' },
       grip('item'),
-      h('input', { type: 'text', value: it.text, 'aria-label': `Item ${i + 1}`, oninput: (e) => { it.text = e.target.value; change(); } }),
+      lineField({ value: it.text, 'aria-label': `Item ${i + 1}`, oninput: (e) => { it.text = e.target.value; change(); } }),
       ...mover(s.items, i, 'item'),
       iconButton('close', 'Remove item', () => { s.items.splice(i, 1); restructure(); }))));
     sortable(ul, { item: '.row', handle: '.grip', onMove: (a, b) => { moveItem(s.items, a, b); restructure(); } });
@@ -208,13 +208,13 @@ export function renderBuilder(root, ctx) {
     h('button', { type: 'button', class: 'btn ghost', onclick: () => { imp.dismissed = true; ctx.commit({ structural: true, silent: true }); } }, 'Dismiss'),
   ) : null;
 
-  root.replaceChildren(
+  root.replaceChildren(...[
     importNote,
     h('p', { class: 'format-tip' }, 'Formatting: ', h('code', {}, '**bold**'), ' ', h('code', {}, '*italic*'), ' ', h('code', {}, '[text](url)')),
     header,
     list,
     doc.sections.length ? null : h('p', { class: 'empty-note' }, 'No sections yet. Add one from “Add section” in the left panel.'),
-  );
+  ].filter(Boolean));
 }
 
 function focusLater(selector, index) {

@@ -1,4 +1,4 @@
-import { h, icon, download } from './dom.js';
+import { h, icon, download, refitAll } from './dom.js';
 import { store } from './store.js';
 import { SECTION_TYPES, newSection, sampleDoc, blankDoc, uid } from './sections.js';
 import { TEMPLATES, renderTemplate } from './templates.js';
@@ -169,6 +169,80 @@ function fitLive() {
   if (state.previewMode === 'live') $('#page-count').textContent = `≈ ${pages} page${pages === 1 ? '' : 's'}`;
 }
 new ResizeObserver(() => fitLive()).observe($('#live-scroll'));
+
+// ---------- resizable editor / preview ----------
+
+const SPLIT_KEY = 'resume-studio:split';
+const MIN_PANE = 320;
+function applySplit(ratio) {
+  const app = $('.app');
+  if (ratio == null) {
+    app.style.removeProperty('--editor-fr');
+    app.style.removeProperty('--preview-fr');
+  } else {
+    app.style.setProperty('--editor-fr', `${ratio}fr`);
+    app.style.setProperty('--preview-fr', `${1 - ratio}fr`);
+  }
+  $('#splitter').setAttribute('aria-valuenow', String(Math.round((ratio ?? 0.49) * 100)));
+}
+function splitBounds() {
+  const ed = $('.editor-pane').getBoundingClientRect();
+  const pv = $('.preview-pane').getBoundingClientRect();
+  const total = ed.width + pv.width;
+  return { left: ed.left, total, min: Math.min(0.45, MIN_PANE / total), max: Math.max(0.55, 1 - MIN_PANE / total) };
+}
+function setSplit(ratio, persist = true) {
+  const b = splitBounds();
+  const r = Math.max(b.min, Math.min(b.max, ratio));
+  applySplit(r);
+  if (persist) localStorage.setItem(SPLIT_KEY, String(r));
+}
+{
+  const saved = parseFloat(localStorage.getItem(SPLIT_KEY));
+  if (saved > 0 && saved < 1) applySplit(saved);
+  const bar = $('#splitter');
+  bar.setAttribute('aria-valuemin', '20');
+  bar.setAttribute('aria-valuemax', '80');
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    bar.classList.add('dragging-split');
+    document.body.classList.add('resizing');
+    const b = splitBounds();
+    const move = (ev) => setSplit((ev.clientX - b.left) / b.total);
+    const up = () => {
+      bar.classList.remove('dragging-split');
+      document.body.classList.remove('resizing');
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', up);
+      bar.removeEventListener('pointercancel', up);
+      refitAll($('#editor'));
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up);
+    bar.addEventListener('pointercancel', up);
+  });
+  bar.addEventListener('dblclick', () => { localStorage.removeItem(SPLIT_KEY); applySplit(null); });
+  bar.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const b = splitBounds();
+    const now = $('.editor-pane').getBoundingClientRect().width / b.total;
+    setSplit(now + (e.key === 'ArrowLeft' ? -0.03 : 0.03));
+  });
+}
+
+// Long values wrap, so field heights change when the editor's width does.
+{
+  let lastWidth = 0;
+  new ResizeObserver(([entry]) => {
+    const w = Math.round(entry.contentRect.width);
+    if (w === lastWidth) return;
+    lastWidth = w;
+    refitAll($('#editor'));
+  }).observe($('#editor-scroll'));
+}
 
 function setPreviewMode(mode) {
   const p = state.project;
@@ -503,7 +577,15 @@ function updateToolbar() {
   updateUndoButtons();
 }
 
+// The first-run sample résumé. Older saves have no flag, so its name counts too.
+const isStarter = (p) => !!p.starter || (p.kind === 'builder' && !p.original && p.name === 'Sample résumé' && p.starter !== false);
+
 function renderFileList() {
+  // Zero state (only the sample): large New/Upload buttons. Once a résumé has
+  // been made or uploaded, they shrink to icons beside the panel title.
+  const zero = state.projects.every(isStarter);
+  $('#files-start').hidden = !zero;
+  $('#files-tools').hidden = zero;
   const ul = $('#file-list');
   ul.replaceChildren(...state.projects.map((p) => {
     const active = state.project?.id === p.id;
@@ -682,7 +764,7 @@ async function renameProject(id) {
 async function duplicateProject(id) {
   if (state.project?.id === id) await save();
   const p = await store.getProject(id);
-  const copy = { ...JSON.parse(JSON.stringify(p)), id: uid() + uid(), name: `${p.name} (copy)`, createdAt: Date.now(), updatedAt: Date.now() };
+  const copy = { ...JSON.parse(JSON.stringify(p)), id: uid() + uid(), name: `${p.name} (copy)`, createdAt: Date.now(), updatedAt: Date.now(), starter: false };
   await addProject(copy);
   toast('Duplicated.');
 }
@@ -695,14 +777,15 @@ async function deleteProject(id) {
   if (state.project?.id === id) {
     state.project = null;
     if (state.projects.length) await openProject(state.projects[0].id);
-    else await createBuilder({ name: 'My résumé', start: 'sample', template: 'classic' });
+    else await createBuilder({ name: 'Sample résumé', start: 'sample', template: 'classic', starter: true });
   }
   renderFileList();
 }
 
-async function createBuilder({ name, start, template }) {
+async function createBuilder({ name, start, template, starter = false }) {
   const p = newProjectRecord({
     name: name || 'Untitled résumé',
+    starter,
     kind: 'builder',
     builder: { doc: start === 'blank' ? blankDoc() : sampleDoc(), template: template || 'classic', accent: null },
   });
@@ -921,6 +1004,8 @@ function showPreviewOnMobile() {
 
 $('#btn-new').addEventListener('click', openNewDialog);
 $('#btn-upload').addEventListener('click', () => pickFiles('import'));
+$('#btn-new-icon').addEventListener('click', openNewDialog);
+$('#btn-upload-icon').addEventListener('click', () => pickFiles('import'));
 $('#file-input').addEventListener('change', (e) => handleUpload([...e.target.files], pickMode));
 $('#section-search').addEventListener('input', renderLibrary);
 $('#section-search').addEventListener('keydown', (e) => {
@@ -1054,7 +1139,7 @@ window.addEventListener('beforeunload', () => { save(); });
   updateCompileNote();
   state.projects = await store.listProjects();
   if (!state.projects.length) {
-    await createBuilder({ name: 'Sample résumé', start: 'sample', template: 'classic' });
+    await createBuilder({ name: 'Sample résumé', start: 'sample', template: 'classic', starter: true });
     return;
   }
   const last = await store.getMeta('lastOpen');

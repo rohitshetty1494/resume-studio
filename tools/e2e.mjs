@@ -84,11 +84,15 @@ assert.ok(lastMain().includes('Alex Morgan'));
 assert.ok(await page.isVisible('#live-scroll'));
 assert.ok((await page.textContent('#live-scale')).includes('Alex Morgan'));
 step('sample résumé: Live view shown, PDF built once');
+assert.ok(await page.isVisible('#files-start'), 'zero state shows New / Upload buttons');
+assert.ok(!(await page.isVisible('#files-tools')), 'no icon buttons in the zero state');
+assert.ok(!(await page.textContent('#editor')).includes('null'), 'no stray "null" in the editor');
+step('zero state: only the sample, with large New / Upload buttons');
 
 // live view updates instantly, PDF follows after a pause
 await resetQuota();
 let before = sent.length;
-await page.fill('#editor .tile.pinned input >> nth=0', 'Jordan Q. Example');
+await page.fill('#editor .tile.pinned .field :is(input, textarea) >> nth=0', 'Jordan Q. Example');
 await page.waitForFunction(() => document.querySelector('#live-scale').textContent.includes('Jordan Q. Example'), null, { timeout: 1000 });
 assert.equal(sent.length, before, 'no compile request while typing');
 await settle();
@@ -122,7 +126,7 @@ step(`drag and drop: "${o3[o3.length - 2]}" dragged above "${o3[o3.length - 1]}"
 await page.fill('#section-search', 'cert');
 assert.equal(await page.locator('#section-library .lib-item').count(), 1);
 await page.click('#section-library .lib-item');
-await editAndCompile(() => page.locator('.tiles > .tile').last().locator('.entry input').first().fill('AWS Solutions Architect'));
+await editAndCompile(() => page.locator('.tiles > .tile').last().locator('.entry .field textarea').first().fill('AWS Solutions Architect'));
 assert.ok(lastMain().includes('AWS Solutions Architect'));
 step('search "cert" -> add Certifications -> fill -> compiled');
 
@@ -151,7 +155,7 @@ await page.screenshot({ path: join(OUT, 'builder-live.png') });
 step('template switch updates Live view and PDF source');
 
 // pacing: without resetting the quota, the next automatic PDF waits
-await page.fill('#editor .tile.pinned input >> nth=1', 'Paced headline');
+await page.fill('#editor .tile.pinned .field :is(input, textarea) >> nth=1', 'Paced headline');
 await page.waitForFunction(() => document.querySelector('#compile-status').dataset.kind === 'wait', null, { timeout: 8000 });
 const paced = await status();
 before = sent.length;
@@ -164,7 +168,7 @@ step(`pacing: "${paced.text}" — Update PDF builds at once`);
 mode = '429';
 await resetQuota();
 before = sent.length;
-await page.fill('#editor .tile.pinned input >> nth=1', 'Over quota');
+await page.fill('#editor .tile.pinned .field :is(input, textarea) >> nth=1', 'Over quota');
 await page.waitForSelector('#error-panel:not([hidden])', { timeout: 15000 });
 const quotaText = (await page.textContent('#error-panel')).replace(/\s+/g, ' ');
 assert.ok(quotaText.includes('Free compiler limit reached'), quotaText);
@@ -192,8 +196,8 @@ mode = 'ok';
 await page.screenshot({ path: join(OUT, 'latex-import.png') });
 step(`uploaded .tex sent byte-for-byte to the ${REAL ? 'real' : 'mocked'} compiler`);
 
-const idx = await page.$$eval('.lf input', (els) => els.findIndex((e) => e.value === 'Acme Corp'));
-await editAndCompile(() => page.locator('.lf input').nth(idx).fill('Acme Corporation'));
+const idx = await page.$$eval('.lf :is(input, textarea)', (els) => els.findIndex((e) => e.value === 'Acme Corp'));
+await editAndCompile(() => page.locator('.lf :is(input, textarea)').nth(idx).fill('Acme Corporation'));
 assert.equal(lastMain(), original.replace('{Acme Corp}', '{Acme Corporation}'));
 step('field edit changes only that argument in the source');
 
@@ -228,9 +232,27 @@ await page.reload();
 await settle();
 assert.equal(await page.locator('#file-list .file').count(), 3);
 step('reload keeps all three résumés');
+assert.ok(!(await page.isVisible('#files-start')) && await page.isVisible('#files-tools'), 'icon buttons beside the title once résumés exist');
+step('after creating or uploading: plus / upload icons beside the title');
+
+{
+  const width = () => page.locator('.editor-pane').evaluate((e) => e.getBoundingClientRect().width);
+  const w0 = await width();
+  const bar = await page.locator('#splitter').boundingBox();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(bar.x - 120, bar.y + 200, { steps: 6 });
+  await page.mouse.up();
+  const w1 = await width();
+  assert.ok(Math.abs(w0 - 120 - w1) < 8, `editor ${w0} -> ${w1}`);
+  const [sw, cw] = await page.locator('#editor-scroll').evaluate((e) => [e.scrollWidth, e.clientWidth]);
+  assert.ok(sw <= cw + 1, `editor content fits its width (${sw} > ${cw})`);
+  await page.locator('#splitter').dblclick();
+  step(`divider drag resizes the editor (${Math.round(w0)} -> ${Math.round(w1)} px); content still fits`);
+}
 
 // ---- PDF and picture imports: rebuilt as editable builder résumés ----
-const fullName = () => page.locator('#editor input').first().inputValue();
+const fullName = () => page.locator('#editor .field :is(input, textarea)').first().inputValue();
 const liveText = () => page.textContent('#live-scale');
 await page.setInputFiles('#file-input', FIX + 'pdf/word-style.pdf');
 await page.waitForSelector('.banner.import', { timeout: 30000 });
