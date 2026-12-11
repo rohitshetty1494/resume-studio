@@ -3,7 +3,7 @@
 // plain text); "LaTeX" view edits the tile's source directly. Nothing outside
 // what you edit is ever rewritten.
 
-import { h, icon, iconButton, autosize, lineField, sortable, moveItem } from './dom.js';
+import { h, icon, iconButton, autosize, lineField, sortable, moveItem, kebab } from './dom.js';
 import {
   extractFields, applyFieldEdit, isBalanced, refreshSectionTitle, latexToText, joinDocument, splitDocument,
 } from './latex-import.js';
@@ -132,8 +132,6 @@ export function renderLatex(root, ctx) {
       onTextChange: () => refreshSectionTitle(doc, s),
       actions: [
         iconButton(s.hidden ? 'eyeOff' : 'eye', s.hidden ? 'Show in résumé' : 'Hide from résumé', () => { s.hidden = !s.hidden; restructure(); }, { pressed: String(!!s.hidden) }),
-        iconButton('up', 'Move section up', () => { if (canMove(i - 1) && moveItem(doc.sections, i, i - 1)) restructure(); }, { disabled: !canMove(i - 1) }),
-        iconButton('down', 'Move section down', () => { if (canMove(i + 1) && moveItem(doc.sections, i, i + 1)) restructure(); }, { disabled: !canMove(i + 1) }),
         iconButton('copy', 'Duplicate section', () => {
           const copy = { ...s, id: uid(), body: s.body.endsWith('\n') ? s.body : s.body + '\n' };
           doc.sections.splice(i + 1, 0, copy);
@@ -142,6 +140,10 @@ export function renderLatex(root, ctx) {
         iconButton('trash', 'Delete section', () => {
           if (ctx.confirm(`Delete the “${s.title}” section? You can undo this.`)) { doc.sections.splice(i, 1); restructure(); }
         }, { disabled: locked }),
+        kebab(`${s.title} options`, () => [
+          { icon: 'up', label: 'Move up', disabled: !canMove(i - 1), onSelect: () => { if (canMove(i - 1) && moveItem(doc.sections, i, i - 1)) restructure(); } },
+          { icon: 'down', label: 'Move down', disabled: !canMove(i + 1), onSelect: () => { if (canMove(i + 1) && moveItem(doc.sections, i, i + 1)) restructure(); } },
+        ]),
       ],
     }));
   });

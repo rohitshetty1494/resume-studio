@@ -243,6 +243,7 @@ details.menu > summary::-webkit-details-marker { display: none; }
 .editor-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; }
 .editor { max-width: 860px; margin: 0 auto; padding: 16px 18px 80px; outline: none; }
 .format-tip { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+.format-tip .tip-more { white-space: normal; }
 .format-tip code { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .banner {
   font-size: 13px; color: var(--ink-2); margin: 0 0 12px; padding: 10px 12px;
@@ -308,19 +309,100 @@ textarea.line-field { resize: none; overflow-wrap: anywhere; min-height: 34px; }
 
 .rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2px; border-radius: 8px; }
-.row > textarea.line-field { min-width: min(140px, 100%); }
-.kv .row > textarea.line-field { min-width: min(90px, 100%); }
-.row > input, .row > textarea { flex: 1 1 0; }
+.row > textarea.line-field, .row > .stack { min-width: min(140px, 100%); }
+.row > input, .row > textarea, .row > .stack { flex: 1 1 0; }
 .row > select { flex: 0 0 112px; }
 .row > .grip, .row > .icon-btn { margin-top: 3px; }
-.kv .kv-label { flex: 0 0 34%; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .contacts .row { gap: 4px; }
+
+/* skills-style rows: label and value side by side, or the label above */
+.kv-fields { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
+.kv-fields > .kv-label { flex: 0 0 34%; min-width: min(90px, 100%); }
+.kv-fields > .stack { flex: 1 1 0; min-width: min(120px, 100%); }
+.kv-row.lay-two .kv-fields { flex-direction: column; flex-wrap: nowrap; }
+.kv-row.lay-two .kv-fields > .kv-label { flex: none; width: 100%; font-weight: 650; }
+.kv-row.lay-two .kv-fields > .stack { flex: none; }
 
 .entries { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .entry { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px 10px; background: #fdfcfa; }
 .entry-head { display: flex; align-items: center; gap: 2px; margin: -2px -4px 8px -4px; }
 .entry-summary { flex: 1; min-width: 0; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 2px; }
 .bullets .row textarea { min-height: 34px; }
+
+/* An entry's fields sit the way the template prints them. Two lines:
+   title and date, then subtitle and location. One line: all four in a row. */
+.entry-fields { display: grid; gap: 10px 12px; }
+.entry-fields .cell { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.entry-fields.lay-two { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); grid-template-areas: "title date" "sub loc"; }
+.entry-fields.lay-two.no-loc { grid-template-areas: "title date" "sub sub"; }
+.entry-fields.lay-two .c-title { grid-area: title; }
+.entry-fields.lay-two .c-date { grid-area: date; }
+.entry-fields.lay-two .c-sub { grid-area: sub; }
+.entry-fields.lay-two .c-loc { grid-area: loc; }
+.entry-fields.lay-one { display: flex; flex-wrap: wrap; }
+.entry-fields.lay-one .cell { flex: 1 1 110px; }
+.entry-fields.lay-one .c-title, .entry-fields.lay-one .c-sub { flex: 2 1 150px; }
+.entry-fields.date-first .c-date { order: -1; }
+
+/* a URL under the text it links */
+.link-field { display: flex; align-items: flex-start; gap: 4px; margin-top: 4px; min-width: 0; }
+.link-field textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 7px; line-height: 1.45; display: block; overflow: hidden; }
+.link-field textarea:focus { border-color: var(--focus); outline: 1px solid var(--focus); outline-offset: 0; }
+.link-field > .icon { color: var(--accent); flex: none; margin: 9px 1px 0 2px; }
+.link-field textarea.line-field { flex: 1 1 0; min-width: 0; min-height: 30px; padding-top: 5px; padding-bottom: 5px; font-size: 12.5px; color: var(--accent-ink); background: #fffdfb; }
+.link-field .link-remove { width: 26px; height: 30px; flex: none; }
+.row .link-field .link-remove { margin-top: 0; }
+
+/* ---------- threads ----------
+   Children hang off a line on the left, as in a comment thread. The circle
+   where each one joins the line is a "+" that adds a new item above it. */
+.thread { --t-x: -15px; --t-y: 17px; --t-gap: 4px; --thread: var(--line-2); position: relative; padding-left: 26px; }
+.entries.thread { --t-y: 21px; --t-gap: 10px; }
+.thread > * { position: relative; }
+.thread > *::before {
+  content: ""; position: absolute; pointer-events: none;
+  left: var(--t-x); top: calc(-1 * var(--t-gap)); width: 12px; height: calc(var(--t-gap) + var(--t-y));
+  border: solid var(--thread); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 10px;
+}
+.thread > :not(:last-child)::after {
+  content: ""; position: absolute; pointer-events: none;
+  left: var(--t-x); top: 0; bottom: calc(-1 * var(--t-gap)); border-left: 1.5px solid var(--thread);
+}
+.thread > .dragging::before, .thread > .dragging::after { opacity: .3; }
+.thread-end { list-style: none; }
+.thread-end > .add-btn { margin-top: 2px; }
+.entries.thread > .thread-end > .add-btn { margin-top: 4px; }
+.thread-add {
+  position: absolute; z-index: 1; left: var(--t-x); top: var(--t-y); transform: translate(calc(-50% + .75px), -50%);
+  width: 17px; height: 17px; padding: 0; display: grid; place-items: center;
+  border: 1.5px solid var(--thread); border-radius: 50%; background: var(--card); color: var(--muted); cursor: pointer;
+  transition: border-color .12s, color .12s, background .12s, transform .12s;
+}
+.thread-add .icon { display: grid; }
+.thread-add:hover, .thread-add:focus-visible { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); transform: translate(calc(-50% + .75px), -50%) scale(1.12); }
+.thread > :hover > .thread-add, .thread > :focus-within > .thread-add { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); color: var(--accent-ink); }
+.entry .thread-add { background: var(--card); }
+
+/* ⋮ menus */
+.kebab.open { background: rgba(0, 0, 0, .06); color: var(--ink); }
+.pop-menu {
+  position: fixed; z-index: 70; min-width: 200px; max-width: min(300px, calc(100vw - 16px)); padding: 5px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .14); display: grid;
+}
+.pop-menu button {
+  display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: none;
+  padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--ink);
+}
+.pop-menu button > .icon:first-child { color: var(--muted); display: grid; }
+.pop-menu button > .icon:last-child:not(:first-child) { margin-left: auto; color: var(--accent); }
+.pop-menu .pop-label { flex: 1; }
+.pop-menu button:hover:not([disabled]), .pop-menu button:focus-visible { background: var(--bg); outline: none; }
+.pop-menu button:hover:not([disabled]) > .icon:first-child { color: var(--accent); }
+.pop-menu button[disabled] { opacity: .4; cursor: default; }
+.pop-menu button.danger { color: var(--err); }
+.pop-sep { height: 1px; background: var(--line); margin: 4px 6px; }
 
 /* imported LaTeX */
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; margin-right: 6px; }
@@ -489,5 +571,8 @@ dialog .field input { height: 38px; }
 @container (max-width: 380px) {
   .tile-body { padding: 10px 10px 12px; }
   .entry { padding: 8px 6px 8px; }
-  .kv .kv-label { flex-basis: 30%; }
+  .kv-fields > .kv-label { flex-basis: 30%; }
+  .thread { padding-left: 20px; --t-x: -12px; }
+  .entry-fields.lay-two { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "date" "sub" "loc"; }
+  .entry-fields.lay-two.no-loc { grid-template-areas: "title" "date" "sub"; }
 }

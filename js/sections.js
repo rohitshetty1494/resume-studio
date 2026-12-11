@@ -107,6 +107,15 @@ export const SECTION_TYPES = {
   },
 };
 
+// A bullet is a plain string, or { text, link } once it links somewhere.
+export const bulletText = (b) => (b && typeof b === 'object' ? b.text ?? '' : b ?? '');
+export const bulletLink = (b) => (b && typeof b === 'object' ? b.link ?? null : null);
+
+// Entries and key–value rows can sit on one line or on two. An item without
+// its own `layout` follows the template. An entry's `link` links its title and
+// `subLink` its subtitle; other items keep a `link` for their whole text.
+export const LAYOUTS = { one: 'One line', two: 'Two lines' };
+
 export function newItem(type) {
   const t = SECTION_TYPES[type];
   if (t.kind === 'entries') return { id: uid(), title: '', subtitle: '', date: '', location: '', link: '', bullets: [] };

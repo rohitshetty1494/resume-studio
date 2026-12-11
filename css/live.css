@@ -85,3 +85,10 @@
 .lp-elegant .lp-entry + .lp-entry { margin-top: 5pt; }
 .lp-elegant .kv-row { display: grid; grid-template-columns: 2.8cm 1fr; margin-bottom: 2pt; }
 .lp-elegant .k { font-style: italic; }
+
+/* Links, one-line entries and two-line rows chosen in the editor */
+.lp-page a.lk { text-decoration: underline; text-decoration-thickness: .5pt; text-underline-offset: 1.5pt; }
+.lp-compact .title { font-weight: 700; }
+.lp-compact .loc, .lp-classic .lp-row.one .loc { font-style: italic; }
+.lp-page .kv-row.two { display: block; margin-bottom: 2pt; }
+.lp-page .kv-row.two .k { font-weight: 700; font-style: normal; }

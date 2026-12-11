@@ -2,7 +2,7 @@
 // LaTeX output, drawn as HTML so it updates on every keystroke without using
 // the compiler. The PDF tab shows the exact LaTeX result.
 
-import { SECTION_TYPES } from './sections.js';
+import { SECTION_TYPES, bulletText, bulletLink } from './sections.js';
 import { TEMPLATES, normaliseUrl } from './templates.js';
 import { FONTS } from './font-map.js';
 
@@ -23,6 +23,11 @@ function rich(s = '') {
   }
   return out + escHtml(s.slice(last));
 }
+
+// A link shows as underlined text; hovering it shows where it goes.
+const lk = (html, url) => (has(url) && html ? `<a class="lk" title="${escHtml(normaliseUrl(url))}">${html}</a>` : html);
+const bulletsOf = (it) => (it.bullets || []).filter((b) => has(bulletText(b))).map((b) => lk(rich(bulletText(b)), bulletLink(b)));
+const entryShown = (i) => has(i.title) || has(i.subtitle) || (i.bullets || []).some((b) => has(bulletText(b)));
 
 const ICON = {
   email: '✉', phone: '☎', location: '⌖', website: '◍', linkedin: 'in', github: '⌥', other: '•',
@@ -57,30 +62,34 @@ export function renderLiveHtml(doc, templateId, accent, style = null) {
       if (!has(s.text)) return '';
       body = s.text.split(/\n\s*\n/).map((p) => `<p>${rich(p)}</p>`).join('');
     } else if (kind === 'entries') {
-      const items = (s.items || []).filter((i) => has(i.title) || has(i.subtitle) || i.bullets?.some(has));
+      const items = (s.items || []).filter(entryShown);
       if (!items.length) return '';
       body = items.map((i) => {
-        const bullets = (i.bullets || []).filter(has);
+        const bullets = bulletsOf(i);
         const link = has(i.link) ? ` <span class="ext" title="${escHtml(normaliseUrl(i.link))}">↗</span>` : '';
+        const sub = lk(rich(i.subtitle), i.subLink);
+        const layout = i.layout === 'one' || i.layout === 'two' ? i.layout : (t === 'compact' ? 'one' : 'two');
         let head;
-        if (t === 'compact') {
-          const left = [`<b>${rich(i.title)}</b>`, has(i.subtitle) ? rich(i.subtitle) : ''].filter(Boolean).join(', ')
-            + (has(i.location) ? ` | <i>${rich(i.location)}</i>` : '') + link;
-          head = `<div class="lp-row"><span>${left}</span><span class="date">${rich(i.date)}</span></div>`;
+        if (layout === 'one') {
+          const left = [`<span class="title">${rich(i.title)}</span>${link}`, has(i.subtitle) ? `<span class="sub">${sub}</span>` : ''].filter((x) => x && x !== '<span class="title"></span>').join(', ')
+            + (has(i.location) ? ` | <span class="loc">${rich(i.location)}</span>` : '');
+          head = `<div class="lp-row one"><span>${left}</span><span class="date">${rich(i.date)}</span></div>`;
         } else {
           head = `<div class="lp-row"><span class="title">${rich(i.title)}${link}</span><span class="date">${rich(i.date)}</span></div>`;
-          if (has(i.subtitle) || has(i.location)) head += `<div class="lp-row sub"><span>${rich(i.subtitle)}</span><span class="loc">${rich(i.location)}</span></div>`;
+          if (has(i.subtitle) || has(i.location)) head += `<div class="lp-row sub"><span>${sub}</span><span class="loc">${rich(i.location)}</span></div>`;
         }
-        return `<div class="lp-entry">${head}${bullets.length ? `<ul>${bullets.map((b) => `<li>${rich(b)}</li>`).join('')}</ul>` : ''}</div>`;
+        return `<div class="lp-entry">${head}${bullets.length ? `<ul>${bullets.map((b) => `<li>${b}</li>`).join('')}</ul>` : ''}</div>`;
       }).join('');
     } else if (kind === 'keyvalue') {
       const rows = (s.items || []).filter((i) => has(i.label) || has(i.value));
       if (!rows.length) return '';
-      body = `<div class="kv">${rows.map((r) => `<div class="kv-row"><span class="k">${rich(r.label)}${t === 'classic' || t === 'compact' ? (has(r.label) ? ':' : '') : ''}</span> <span class="v">${rich(r.value)}</span></div>`).join('')}</div>`;
+      body = `<div class="kv">${rows.map((r) => (r.layout === 'two'
+        ? `<div class="kv-row two">${has(r.label) ? `<div class="k">${rich(r.label)}</div>` : ''}<div class="v">${lk(rich(r.value), r.link)}</div></div>`
+        : `<div class="kv-row"><span class="k">${rich(r.label)}${t === 'classic' || t === 'compact' ? (has(r.label) ? ':' : '') : ''}</span> <span class="v">${lk(rich(r.value), r.link)}</span></div>`)).join('')}</div>`;
     } else if (kind === 'list') {
       const items = (s.items || []).filter((i) => has(i.text));
       if (!items.length) return '';
-      body = s.inline ? `<p>${items.map((i) => rich(i.text)).join(sep || ' · ')}</p>` : `<ul>${items.map((i) => `<li>${rich(i.text)}</li>`).join('')}</ul>`;
+      body = s.inline ? `<p>${items.map((i) => lk(rich(i.text), i.link)).join(sep || ' · ')}</p>` : `<ul>${items.map((i) => `<li>${lk(rich(i.text), i.link)}</li>`).join('')}</ul>`;
     }
     return `<section class="lp-section" data-section="${escHtml(s.id)}"><h2>${rich(s.title)}</h2><div class="lp-body">${body}</div></section>`;
   }).join('');
@@ -194,17 +203,17 @@ function renderOriginalHtml(doc, st, accent) {
   // section bodies
   const metaCss = (s, col) => css({ ...s }, col);
   const entryHtml = (it) => {
-    const link = has(it.link) ? ` title="${escHtml(normaliseUrl(it.link))}"` : '';
-    const T = has(it.title) ? `<span${link} style="${metaCss(E.title, colour(E.title.colour))}">${rich(it.title)}</span>` : '';
-    const S = has(it.subtitle) ? `<span style="${metaCss(E.sub, colour(E.sub.colour))}">${rich(it.subtitle)}</span>` : '';
+    const lay = it.layout === 'one' || it.layout === 'two' ? it.layout : E.layout;
+    const T = has(it.title) ? `<span style="${metaCss(E.title, colour(E.title.colour))}">${lk(rich(it.title), it.link)}</span>` : '';
+    const S = has(it.subtitle) ? `<span style="${metaCss(E.sub, colour(E.sub.colour))}">${lk(rich(it.subtitle), it.subLink)}</span>` : '';
     const D = has(it.date) ? `<span style="${metaCss(E.date, colour(E.date.colour))};white-space:nowrap">${rich(it.date)}</span>` : '';
     const Ls = E.loc || E.date;
     const L = has(it.location) ? `<span style="${metaCss(Ls, colour(Ls.colour))};white-space:nowrap">${rich(it.location)}</span>` : '';
-    if (E.layout === 'one') return `<div class="row1">${[T, S].filter(Boolean).join(', ')}${L ? ` | ${L}` : ''}<span class="fill"></span>${D}</div>`;
-    if (E.layout === 'dateleft') return `<div style="display:grid;grid-template-columns:${P(E.dateWidth || 60)} 1fr"><span>${D}</span><span class="row1">${[T, S].filter(Boolean).join(', ')}<span class="fill"></span>${L}</span></div>`;
+    if (lay === 'one') return `<div class="row1">${[T, S].filter(Boolean).join(', ')}${L ? ` | ${L}` : ''}<span class="fill"></span>${D}</div>`;
+    if (lay === 'dateleft') return `<div style="display:grid;grid-template-columns:${P(E.dateWidth || 60)} 1fr"><span>${D}</span><span class="row1">${[T, S].filter(Boolean).join(', ')}<span class="fill"></span>${L}</span></div>`;
     return `<div class="row1">${T}<span class="fill"></span>${D}</div>${S || L ? `<div class="row1" style="margin-top:${P(E.twoGap)}">${S}<span class="fill"></span>${L}</div>` : ''}`;
   };
-  const bulletsHtml = (list) => `<ul style="margin-top:${P(B.top)}">${list.map((b) => `<li style="margin-top:${P(B.item)}">${rich(b)}</li>`).join('')}</ul>`;
+  const bulletsHtml = (list) => `<ul style="margin-top:${P(B.top)}">${list.map((b) => `<li style="margin-top:${P(B.item)}">${b}</li>`).join('')}</ul>`;
   const sectionHtml = (s, first) => {
     const kind = SECTION_TYPES[s.type].kind;
     let out = '';
@@ -212,21 +221,26 @@ function renderOriginalHtml(doc, st, accent) {
       if (!has(s.text)) return '';
       out = s.text.split(/\n\s*\n/).map((p) => `<p>${rich(p)}</p>`).join('');
     } else if (kind === 'entries') {
-      const its = (s.items || []).filter((x) => has(x.title) || has(x.subtitle) || x.bullets?.some(has));
+      const its = (s.items || []).filter(entryShown);
       if (!its.length) return '';
-      out = its.map((x, n) => `<div class="lp-entry" style="${n ? `margin-top:${P(E.gap)}` : ''}">${entryHtml(x)}${(x.bullets || []).some(has) ? bulletsHtml(x.bullets.filter(has)) : ''}</div>`).join('');
+      out = its.map((x, n) => { const bs = bulletsOf(x); return `<div class="lp-entry" style="${n ? `margin-top:${P(E.gap)}` : ''}">${entryHtml(x)}${bs.length ? bulletsHtml(bs) : ''}</div>`; }).join('');
     } else if (kind === 'keyvalue') {
       const rows = (s.items || []).filter((x) => has(x.label) || has(x.value));
       if (!rows.length) return '';
       const lbl = (l) => (has(l) ? `<span style="${K.labelBold ? 'font-weight:700' : K.labelItalic ? 'font-style:italic' : ''}">${rich(l)}${K.colon ? ':' : ''}</span>` : '');
-      out = K.layout === 'table' && K.labelWidth
-        ? rows.map((x) => `<div style="display:grid;grid-template-columns:${P(K.labelWidth)} 1fr">${lbl(x.label) || '<span></span>'}<span>${rich(x.value)}</span></div>`).join('')
-        : rows.map((x) => `<div>${lbl(x.label)} ${rich(x.value)}</div>`).join('');
+      const val = (x) => lk(rich(x.value), x.link);
+      const lblTwo = (l) => (has(l) ? `<div style="${K.labelBold ? 'font-weight:700' : K.labelItalic ? 'font-style:italic' : ''}">${rich(l)}</div>` : '');
+      out = rows.map((x) => {
+        if (x.layout === 'two') return `${lblTwo(x.label)}<div>${val(x)}</div>`;
+        return K.layout === 'table' && K.labelWidth
+          ? `<div style="display:grid;grid-template-columns:${P(K.labelWidth)} 1fr">${lbl(x.label) || '<span></span>'}<span>${val(x)}</span></div>`
+          : `<div>${lbl(x.label)} ${val(x)}</div>`;
+      }).join('');
     } else if (kind === 'list') {
       const its = (s.items || []).filter((x) => has(x.text));
       if (!its.length) return '';
       const sep = st.list?.sep;
-      out = s.inline ? `<p>${its.map((x) => rich(x.text)).join(!sep || sep === ',' ? ', ' : ` ${escHtml(sep)} `)}</p>` : bulletsHtml(its.map((x) => x.text));
+      out = s.inline ? `<p>${its.map((x) => lk(rich(x.text), x.link)).join(!sep || sep === ',' ? ', ' : ` ${escHtml(sep)} `)}</p>` : bulletsHtml(its.map((x) => lk(rich(x.text), x.link)));
     }
     const bodyStyle = H.indent && !rail ? `margin-left:${P(H.indent)}` : '';
     if (rail) {

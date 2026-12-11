@@ -34,6 +34,15 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/>',
   code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   more: '<circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>',
+  kebab: '<circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/>',
+  link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  unlink: '<path d="M9.5 14.5l-1.4 1.4a3 3 0 0 1-4.2-4.2l2.6-2.6M14.5 9.5l1.4-1.4a3 3 0 0 1 4.2 4.2l-2.6 2.6M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  oneLine: '<rect x="3" y="9" width="8" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="9" width="8" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  twoLines: '<rect x="4" y="4" width="16" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="14" width="16" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+  reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  insertAbove: '<path d="M12 20V10M8 14l4-4 4 4M5 4h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  insertBelow: '<path d="M12 4v10M8 10l4 4 4-4M5 20h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
 };
 
 export function icon(name, size = 16) {
@@ -46,6 +55,108 @@ export function icon(name, size = 16) {
 
 export function iconButton(name, label, onClick, extra = {}) {
   return h('button', { type: 'button', class: `icon-btn ${extra.class || ''}`, title: label, 'aria-label': label, onclick: onClick, disabled: extra.disabled, 'aria-pressed': extra.pressed }, icon(name, extra.size || 16));
+}
+
+// ---------- kebab menu ----------
+// A ⋮ button that opens a small menu of actions, each with an icon.
+// items: [{ icon, label, onSelect, disabled, danger, checked } | '-' | null]
+let openMenu = null;
+
+export function closeMenu({ focus = false } = {}) {
+  if (!openMenu) return;
+  const { menu, btn, cleanup } = openMenu;
+  openMenu = null;
+  cleanup();
+  menu.remove();
+  btn.setAttribute('aria-expanded', 'false');
+  btn.classList.remove('open');
+  if (focus && btn.isConnected) btn.focus();
+}
+
+export function kebab(label, getItems, extra = {}) {
+  const btn = h('button', {
+    type: 'button', class: `icon-btn kebab ${extra.class || ''}`, title: label, 'aria-label': label,
+    'aria-haspopup': 'menu', 'aria-expanded': 'false',
+  }, icon('kebab', extra.size || 16));
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (openMenu?.btn === btn) closeMenu();
+    else showMenu(btn, getItems().filter(Boolean), label);
+  });
+  btn.addEventListener('keydown', (e) => {
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && openMenu?.btn !== btn) {
+      e.preventDefault();
+      showMenu(btn, getItems().filter(Boolean), label);
+    }
+  });
+  return btn;
+}
+
+function showMenu(btn, items, label) {
+  closeMenu();
+  // Separators only between groups that both have something in them.
+  const cleaned = items.filter((it, i, a) => it !== '-' || (i > 0 && i < a.length - 1 && a[i - 1] !== '-'));
+  const menu = h('div', { class: 'pop-menu', role: 'menu', 'aria-label': label },
+    cleaned.map((it) => (it === '-'
+      ? h('div', { class: 'pop-sep', role: 'separator' })
+      : h('button', {
+        type: 'button', role: it.checked != null ? 'menuitemcheckbox' : 'menuitem',
+        'aria-checked': it.checked != null ? String(!!it.checked) : null,
+        class: it.danger ? 'danger' : '', disabled: it.disabled, tabindex: '-1',
+        onclick: (e) => { e.stopPropagation(); closeMenu(); it.onSelect(); },
+      }, icon(it.icon, 15), h('span', { class: 'pop-label' }, it.label), it.checked ? icon('check', 14) : null))));
+  document.body.append(menu);
+  // Below the button (or above it near the bottom of the window), following
+  // it while the page scrolls; closed once the button scrolls out of sight.
+  const place = () => {
+    const r = btn.getBoundingClientRect();
+    if (!btn.isConnected || r.bottom < 0 || r.top > innerHeight) { closeMenu(); return; }
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    const left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8));
+    let top = r.bottom + 4;
+    if (top + mh > innerHeight - 8 && r.top - mh - 4 > 8) top = r.top - mh - 4;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${Math.max(8, top)}px`;
+  };
+  place();
+  btn.setAttribute('aria-expanded', 'true');
+  btn.classList.add('open');
+
+  const buttons = () => [...menu.querySelectorAll('button:not([disabled])')];
+  const move = (d) => {
+    const bs = buttons();
+    if (!bs.length) return;
+    const i = bs.indexOf(document.activeElement);
+    bs[(i + d + bs.length) % bs.length].focus();
+  };
+  menu.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Home') { e.preventDefault(); buttons()[0]?.focus(); }
+    else if (e.key === 'End') { e.preventDefault(); buttons().at(-1)?.focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu({ focus: true }); }
+    else if (e.key === 'Tab') closeMenu({ focus: true });
+  });
+  const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) closeMenu(); };
+  const follow = (e) => { if (!menu.contains(e.target)) place(); };
+  document.addEventListener('pointerdown', outside, true);
+  addEventListener('scroll', follow, true);
+  addEventListener('resize', follow);
+  openMenu = {
+    menu, btn,
+    cleanup: () => {
+      document.removeEventListener('pointerdown', outside, true);
+      removeEventListener('scroll', follow, true);
+      removeEventListener('resize', follow);
+    },
+  };
+  buttons()[0]?.focus({ preventScroll: true });
+}
+
+// The "+" that sits on a thread line beside an item and adds a new one above it.
+export function threadAdd(label, onClick) {
+  return h('button', { type: 'button', class: 'thread-add', title: label, 'aria-label': label, onclick: onClick }, icon('plus', 10));
 }
 
 export function autosize(el) {

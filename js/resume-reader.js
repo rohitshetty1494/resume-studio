@@ -538,6 +538,7 @@ function parseKeyValue(lines, type) {
   const rows = [];
   const { right } = bodyStats(lines);
   let prevFull = false;
+  let valueX = null; // where the last row's value starts, for lines that wrap under it
   for (const l of lines) {
     const full = l.x1 > right - 2 * l.size;
     const text = richText(l, true).replace(/\s{3,}/g, '   ');
@@ -545,11 +546,15 @@ function parseKeyValue(lines, type) {
     const colon = plain.indexOf(':');
     if (l.cells.length >= 2 && !BULLET_START.test(l.text) && l.cells[0].text.length <= 40) {
       rows.push({ id: uid(), label: clean(l.cells[0].text.replace(/:$/, '')), value: clean(l.cells.slice(1).map((c) => c.text).join(', ')) });
+      valueX = l.cells[1].x0;
+    } else if (rows.length && valueX != null && l.cells.length === 1 && Math.abs(l.x0 - valueX) < l.size * 1.2) {
+      rows.at(-1).value = joinText(rows.at(-1).value, text);
     } else if (colon > 0 && colon <= 40 && plain.slice(0, colon).split(' ').length <= 5) {
       const ci = text.indexOf(':');
       const label = unmark(text.slice(0, ci));
       const value = clean(text.slice(ci + 1).replace(/^\*+\s*/, ''));
       rows.push({ id: uid(), label, value: /^\*+[^*]*\*+$/.test(value) ? unmark(value) : value });
+      valueX = null;
     } else if (rows.length && (startsLower(plain) || /,$/.test(rows.at(-1).value) || prevFull)) {
       rows.at(-1).value = joinText(rows.at(-1).value, text);
     } else if (type === 'languages') {

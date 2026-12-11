@@ -24,9 +24,21 @@ then open http://localhost:4173/.
   (it shows on hover; arrow keys move it when focused, double-click resets).
   Editor fields wrap long text and grow taller instead of running off the side.
 - **Builder résumés**: a pinned header plus section tiles. Sections, entries,
-  bullets, contacts and skill rows can all be reordered by dragging the grip or
-  with the up/down buttons, and hidden, duplicated or deleted. Undo/redo covers
-  every change.
+  bullets, contacts and skill rows can all be reordered by dragging the grip,
+  and hidden, duplicated or deleted. Undo/redo covers every change.
+  - Each item's fields are laid out the way the template prints them. In a
+    two-line entry, title and dates share the first row and subtitle and
+    location the second, as on the page.
+  - Every item has a **⋮ menu** (keyboard: arrow keys, Esc) with:
+    - **Move up / Move down**.
+    - **Show on one line / two lines**, for entries and skill rows. The PDF
+      and the Live view follow, and a section's own menu sets all its items
+      at once or goes back to the template's layout.
+    - **Make … a link**, which adds a URL field under that text. It works for
+      an entry's title or subtitle, a bullet, a skill row, a list item or a
+      contact.
+  - Items hang off a **thread line**, as in a comment thread. The **+** where
+    an item joins the line adds a new one above it.
 - **Uploaded LaTeX** (`.tex`, an Overleaf source `.zip`, or a multi-file
   selection): the source is compiled exactly as uploaded. It is cut into tiles
   at its section commands (`\section`, `\cvsection`, …) without rewriting

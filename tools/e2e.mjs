@@ -100,8 +100,14 @@ assert.ok(lastMain().includes('Jordan Q. Example'));
 step('typing updates the Live view at once; the PDF follows after a pause');
 
 const order = () => [...lastMain().matchAll(/% ---- (.*) ----/g)].map((m) => m[1]);
+// Picks an action from an item's ⋮ menu.
+async function menuPick(kebabLocator, label) {
+  await kebabLocator.click();
+  await page.locator('.pop-menu button', { hasText: label }).click();
+}
 const o1 = order();
-await editAndCompile(() => page.click('[data-section] >> nth=0 >> [aria-label="Move section down"]'));
+assert.equal(await page.locator('#editor [aria-label^="Move"]').count(), 0, 'no up/down arrow buttons');
+await editAndCompile(() => menuPick(page.locator('[data-section] >> nth=0 >> .tile-head .kebab'), 'Move down'));
 const o2 = order();
 assert.deepEqual(o2.slice(0, 2), [o1[1], o1[0]]);
 const liveOrder = await page.$$eval('#live-scale h2', (els) => els.map((e) => e.textContent));
@@ -130,12 +136,40 @@ await editAndCompile(() => page.locator('.tiles > .tile').last().locator('.entry
 assert.ok(lastMain().includes('AWS Solutions Architect'));
 step('search "cert" -> add Certifications -> fill -> compiled');
 
-const firstBullet = page.locator('.bullets textarea').first();
+const firstBullet = page.locator('.bullets .bullet-text').first();
 await firstBullet.click();
 await firstBullet.press('End');
 await editAndCompile(async () => { await firstBullet.press('Enter'); await page.keyboard.type('Inserted bullet via Enter'); });
 assert.ok(lastMain().includes('Inserted bullet via Enter'));
 step('Enter in a bullet inserts a new bullet below');
+
+// ⋮ menu and thread lines on the sample's first job
+const job = page.locator('.entry', { has: page.locator('.entry-summary', { hasText: 'Northwind' }) });
+await editAndCompile(() => menuPick(job.locator('.entry-head .kebab'), 'Show on one line'));
+assert.equal(await job.locator('.entry-fields.lay-one').count(), 1, 'editor shows the entry on one line');
+assert.match(lastMain(), /Northwind Analytics\} \\textbar\{\} \\textit\{\\small Berlin, DE\}\\hfill\{\}Mar 2022/);
+assert.ok(await page.locator('#live-scale .lp-row.one', { hasText: 'Northwind Analytics' }).count(), 'Live view shows it on one line');
+await menuPick(job.locator('.entry-head .kebab'), 'Make the company a link');
+assert.ok(await page.evaluate(() => document.activeElement?.dataset.linkFor?.endsWith(':sub')), 'the new URL field has focus');
+await editAndCompile(() => page.keyboard.type('northwind.example.com'));
+assert.ok(lastMain().includes('\\href{https://northwind.example.com}{Northwind Analytics}'));
+const bullet2 = job.locator('.bullets .row').nth(1);
+await bullet2.locator('.thread-add').click();
+await editAndCompile(() => page.keyboard.type('Added from the thread'));
+const jobBullets = await job.locator('.bullet-text').evaluateAll((els) => els.map((e) => e.value));
+assert.equal(jobBullets[1], 'Added from the thread', 'thread + adds a bullet above');
+await menuPick(job.locator('.bullets .row').nth(0).locator('.kebab'), 'Make this bullet a link');
+await editAndCompile(() => page.keyboard.type('example.com/report'));
+assert.ok(lastMain().includes('\\item \\href{https://example.com/report}{Led the redesign'));
+const skillRow = page.locator('.kv-row', { has: page.locator('.kv-label') }).filter({ has: page.locator('textarea[aria-label="Group"]') }).nth(1);
+await editAndCompile(() => menuPick(skillRow.locator('.kebab'), 'Show on two lines'));
+assert.ok(lastMain().includes('\\textbf{Accessibility}\\par\\nobreak'), 'two-line skills row');
+assert.equal(await page.locator('.kv-row.lay-two').count(), 1);
+const contact = page.locator('.contacts .row').nth(4);
+await menuPick(contact.locator('.kebab'), 'Make the website a link');
+await editAndCompile(() => page.keyboard.type('alexmorgan.design/work'));
+assert.ok(lastMain().includes('\\href{https://alexmorgan.design/work}{alexmorgan.design}'));
+step('⋮ menu: one-line entry, company / bullet / contact links, two-line skills row; thread + adds above');
 
 const firstTitle = o3[0];
 await editAndCompile(() => page.click('.tiles > .tile >> nth=0 >> [aria-label="Hide from résumé"]'));
@@ -201,7 +235,7 @@ await editAndCompile(() => page.locator('.lf :is(input, textarea)').nth(idx).fil
 assert.equal(lastMain(), original.replace('{Acme Corp}', '{Acme Corporation}'));
 step('field edit changes only that argument in the source');
 
-await editAndCompile(() => page.click('[data-section]:has(h3:text-is("Technical Skills")) [aria-label="Move section up"]'));
+await editAndCompile(() => menuPick(page.locator('[data-section]:has(h3:text-is("Technical Skills")) .tile-head .kebab'), 'Move up'));
 const m = lastMain();
 assert.ok(m.indexOf('\\section{Technical Skills}') < m.indexOf('\\section{Projects}'));
 assert.equal(m.length, original.length + 'oration'.length);

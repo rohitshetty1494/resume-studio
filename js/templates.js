@@ -2,7 +2,7 @@
 // into a complete LaTeX document. All templates are original and compile with
 // pdfLaTeX on a standard TeX Live installation.
 
-import { SECTION_TYPES } from './sections.js';
+import { SECTION_TYPES, bulletText, bulletLink } from './sections.js';
 import { FONTS } from './font-map.js';
 
 // ---------- text helpers ----------
@@ -60,6 +60,7 @@ const CONTACT_ICON = {
 };
 
 function contactLink(c) {
+  if (has(c.link)) return normaliseUrl(c.link);
   const v = String(c.value).trim();
   if (c.type === 'email') return `mailto:${v}`;
   if (c.type === 'phone') return `tel:${v.replace(/[^\d+]/g, '')}`;
@@ -90,6 +91,18 @@ function visibleSections(doc) {
   return doc.sections.filter((s) => !s.hidden && SECTION_TYPES[s.type]);
 }
 
+// Wraps already-escaped text in a link when the item has one.
+const linked = (tex, url) => (has(url) && tex ? `\\href{${escUrl(normaliseUrl(url))}}{${tex}}` : tex);
+
+// Rows that sit on two lines: the label, then the value under it.
+const keyvalueTwo = (rows) => rows.map((r) => `${r.label ? `\\textbf{${r.label}}\\par\\nobreak\n` : ''}${r.value}\\par`).join('\n\\vspace{2pt}\n');
+
+// Which layout entries take when they have none of their own.
+export function defaultLayout(templateId, style) {
+  if (templateId === 'original' && style) return style.entry?.layout === 'one' ? 'one' : style.entry?.layout === 'dateleft' ? 'dateleft' : 'two';
+  return templateId === 'compact' ? 'one' : 'two';
+}
+
 function renderSection(t, s) {
   const kind = SECTION_TYPES[s.type].kind;
   let body = '';
@@ -97,21 +110,29 @@ function renderSection(t, s) {
     if (!has(s.text)) return '';
     body = t.text(s.text.split(/\n\s*\n/).map(rich).join('\n\n'));
   } else if (kind === 'entries') {
-    const items = (s.items || []).filter((i) => has(i.title) || has(i.subtitle) || i.bullets?.some(has));
+    const items = (s.items || []).filter((i) => has(i.title) || has(i.subtitle) || i.bullets?.some((b) => has(bulletText(b))));
     if (!items.length) return '';
     body = items.map((i) => {
-      const bullets = (i.bullets || []).filter(has).map(rich);
+      const bullets = (i.bullets || []).filter((b) => has(bulletText(b))).map((b) => linked(rich(bulletText(b)), bulletLink(b)));
       return t.entry({
-        title: rich(i.title), subtitle: rich(i.subtitle), date: rich(i.date),
+        title: rich(i.title), subtitle: linked(rich(i.subtitle), i.subLink), date: rich(i.date),
         location: rich(i.location), link: has(i.link) ? escUrl(normaliseUrl(i.link)) : '',
+        layout: i.layout === 'one' || i.layout === 'two' ? i.layout : null,
       }) + (bullets.length ? t.bullets(bullets) : '');
     }).join(t.entryGap ?? '\n');
   } else if (kind === 'keyvalue') {
     const rows = (s.items || []).filter((i) => has(i.label) || has(i.value));
     if (!rows.length) return '';
-    body = t.keyvalue(rows.map((r) => ({ label: rich(r.label), value: rich(r.value) })));
+    // Runs of one-line rows keep the template's look; two-line rows stack.
+    const runs = [];
+    for (const r of rows) {
+      const two = r.layout === 'two';
+      if (!runs.length || runs.at(-1).two !== two) runs.push({ two, rows: [] });
+      runs.at(-1).rows.push({ label: rich(r.label), value: linked(rich(r.value), r.link) });
+    }
+    body = runs.map((r) => (r.two ? (t.keyvalueTwo || keyvalueTwo)(r.rows) : t.keyvalue(r.rows))).join('\n');
   } else if (kind === 'list') {
-    const items = (s.items || []).filter((i) => has(i.text)).map((i) => rich(i.text));
+    const items = (s.items || []).filter((i) => has(i.text)).map((i) => linked(rich(i.text), i.link));
     if (!items.length) return '';
     body = s.inline ? t.inlineList(items) : t.bullets(items);
   }
@@ -140,6 +161,9 @@ function accentDef(hex) {
 
 // ---------- templates ----------
 
+// An entry on one line: "Title, Subtitle | Location ........ Date".
+const oneLine = (title, sub, loc, date) => `${[title, sub].filter(Boolean).join(', ')}${loc ? ` \\textbar{} ${loc}` : ''}${date ? `\\hfill{}${date}` : ''}\\par`;
+
 const classic = {
   id: 'classic',
   name: 'Classic',
@@ -165,8 +189,9 @@ ${accentDef(o.accent)}
     ].filter(Boolean).join('\n');
   },
   section: (title) => `\\section*{${title}}`,
-  entry: ({ title, subtitle, date, location, link }) => {
+  entry: ({ title, subtitle, date, location, link, layout }) => {
     const t = `\\textbf{${title}}${link ? ` \\href{${link}}{\\footnotesize\\faExternalLink*}` : ''}`;
+    if (layout === 'one') return oneLine(t, subtitle && `\\textit{${subtitle}}`, location && `\\textit{\\small ${location}}`, date);
     const rows = [`  ${t} & ${date} \\\\`];
     if (subtitle || location) rows.push(`  \\textit{${subtitle}} & \\textit{\\small ${location}} \\\\`);
     return `\\begin{tabularx}{\\linewidth}[t]{@{}X r@{}}\n${rows.join('\n')}\n\\end{tabularx}\\vspace{1pt}`;
@@ -202,8 +227,9 @@ ${accentDef(o.accent)}
     ].filter(Boolean).join('\n');
   },
   section: (title) => `\\section*{${title}}`,
-  entry: ({ title, subtitle, date, location, link }) => {
+  entry: ({ title, subtitle, date, location, link, layout }) => {
     const t = `{\\large\\bfseries ${title}}${link ? ` \\href{${link}}{\\textcolor{accent}{\\small\\faExternalLink*}}` : ''}`;
+    if (layout === 'one') return oneLine(t, subtitle && `\\textcolor{muted}{${subtitle}}`, location && `\\textcolor{muted}{\\small ${location}}`, date && `\\textcolor{accent}{\\small\\bfseries ${date}}`);
     const rows = [`  ${t} & \\textcolor{accent}{\\small\\bfseries ${date}} \\\\`];
     if (subtitle || location) rows.push(`  \\textcolor{muted}{${subtitle}} & \\textcolor{muted}{\\small ${location}} \\\\`);
     return `\\begin{tabularx}{\\linewidth}[t]{@{}X r@{}}\n${rows.join('\n')}\n\\end{tabularx}`;
@@ -236,7 +262,12 @@ ${accentDef(o.accent)}
     return `\\begin{tabularx}{\\linewidth}[t]{@{}X@{}}\n  ${left} \\\\[3pt]\n  ${right}\n\\end{tabularx}\\vspace{-2pt}`;
   },
   section: (title) => `\\section*{${title}}`,
-  entry: ({ title, subtitle, date, location, link }) => {
+  entry: ({ title, subtitle, date, location, link, layout }) => {
+    if (layout === 'two') {
+      const rows = [`  \\textbf{${title}}${link ? ` \\href{${link}}{\\scriptsize\\faExternalLink*}` : ''} & {\\small ${date}} \\\\`];
+      if (subtitle || location) rows.push(`  ${subtitle} & \\textit{\\small ${location}} \\\\`);
+      return `\\begin{tabularx}{\\linewidth}[t]{@{}X r@{}}\n${rows.join('\n')}\n\\end{tabularx}`;
+    }
     const parts = [`\\textbf{${title}}`];
     if (subtitle) parts.push(subtitle);
     let left = parts.join(', ');
@@ -279,8 +310,9 @@ ${accentDef(o.accent)}
     ].filter(Boolean).join('\n');
   },
   section: (title) => `\\section*{${title}}`,
-  entry: ({ title, subtitle, date, location, link }) => {
+  entry: ({ title, subtitle, date, location, link, layout }) => {
     const t = `\\textbf{${title}}${link ? ` \\href{${link}}{\\footnotesize\\color{accent}\\faExternalLink*}` : ''}`;
+    if (layout === 'one') return oneLine(t, subtitle && `\\textit{${subtitle}}`, location && `{\\small\\color{muted} ${location}}`, date && `{\\small\\color{muted} ${date}}`);
     const rows = [`  ${t} & {\\small\\color{muted} ${date}} \\\\`];
     if (subtitle || location) rows.push(`  \\textit{${subtitle}} & {\\small\\color{muted} ${location}} \\\\`);
     return `\\begin{tabularx}{\\linewidth}[t]{@{}X r@{}}\n${rows.join('\n')}\n\\end{tabularx}`;
@@ -529,18 +561,19 @@ ${fills.join('\n')}`.replace(/\n{3,}/g, '\n\n');
       firstHeading = false;
       return `${extra}\\cvsection{${ptx(before)}}{${title}}`;
     },
-    entry: ({ title, subtitle, date, location, link }) => {
+    entry: ({ title, subtitle, date, location, link, layout }) => {
+      const lay = layout || E.layout;
       const T = styled(title, E.title, c.title);
       const tl = link && T ? `\\href{${link}}{${T}}` : T;
       const S = styled(subtitle, E.sub, c.sub);
       const D = styled(date, E.date, c.date);
       const L = styled(location, E.loc || E.date, c.loc);
-      if (E.layout === 'one') {
+      if (lay === 'one') {
         let left = [tl, S].filter(Boolean).join(', ');
         if (L) left += ` \\textbar{} ${L}`;
         return `${left}${D ? `\\hfill${D}` : ''}\\par`;
       }
-      if (E.layout === 'dateleft') {
+      if (lay === 'dateleft') {
         const w = E.dateWidth || 60;
         const rows = [`  ${D} & ${[tl, S].filter(Boolean).join(', ')}${L ? `\\hfill${L}` : ''} \\\\`];
         return `\\begin{tabularx}{\\linewidth}[t]{@{}p{${ptx(w)}}X@{}}\n${rows.join('\n')}\n\\end{tabularx}${endTable}`;
@@ -557,6 +590,10 @@ ${fills.join('\n')}`.replace(/\n{3,}/g, '\n\n');
         return `\\begin{tabularx}{\\linewidth}[t]{@{}p{${ptx(K.labelWidth)}}X@{}}\n${rows.map((r) => `  ${lbl(r.label)} & ${r.value} \\\\`).join('\n')}\n\\end{tabularx}${endTable}`;
       }
       return rows.map((r) => `${lbl(r.label)}${r.label ? ' ' : ''}${r.value}\\par`).join('\n');
+    },
+    keyvalueTwo: (rows) => {
+      const lbl = (l) => (K.labelBold ? `\\textbf{${l}}` : K.labelItalic ? `\\textit{${l}}` : l);
+      return rows.map((r) => `${r.label ? `${lbl(r.label)}\\par\\nobreak\n` : ''}${r.value}\\par`).join('\n');
     },
     inlineList: (items) => {
       const sep = st.list?.sep;

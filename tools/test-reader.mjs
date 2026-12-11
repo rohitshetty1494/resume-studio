@@ -214,4 +214,34 @@ test('Original template: LaTeX carries the measured page and type', () => {
   assert.match(renderTemplate(doc, 'original', {}), /template: Classic/);
 });
 
+test('layouts and links chosen in the editor reach every template', () => {
+  const doc = sampleDoc();
+  const exp = doc.sections.find((s) => s.type === 'experience');
+  const skills = doc.sections.find((s) => s.type === 'skills');
+  exp.items[0].layout = 'one';
+  exp.items[0].subLink = 'northwind.example.com';
+  exp.items[0].bullets[0] = { text: exp.items[0].bullets[0], link: 'example.com/report' };
+  exp.items[1].layout = 'two';
+  skills.items[1].layout = 'two';
+  skills.items[2].link = 'https://github.com/alex';
+  doc.header.contacts[4].link = 'alexmorgan.design/work';
+  for (const id of ['classic', 'modern', 'compact', 'elegant']) {
+    const tex = renderTemplate(doc, id);
+    assert.match(tex, /\\href\{https:\/\/northwind\.example\.com\}\{Northwind Analytics\}/, id);
+    assert.match(tex, /\\item \\href\{https:\/\/example\.com\/report\}\{Led the redesign/, id);
+    assert.match(tex, /Northwind Analytics\}*[^\n]*\\textbar\{\}[^\n]*\\hfill/, `${id}: first job on one line`);
+    assert.match(tex, /Bluefin Logistics[^\n]*\\\\\s*$/m, `${id}: second job on two lines`);
+    assert.match(tex, /\\textbf\{Accessibility\}\\par\\nobreak\nWCAG 2\.2/, `${id}: two-line skills row`);
+    assert.match(tex, /\\href\{https:\/\/github\.com\/alex\}\{HTML, CSS/, id);
+    assert.match(tex, /\\href\{https:\/\/alexmorgan\.design\/work\}\{alexmorgan\.design\}/, id);
+    assert.ok(!tex.includes('[object Object]'), id);
+  }
+  // The Original template follows the same choices.
+  const { doc: d2, style } = read('template-modern');
+  const e2 = d2.sections.find((s) => s.items?.some((i) => i.bullets?.length));
+  e2.items[0].layout = 'one';
+  const tex = renderTemplate(d2, 'original', { style });
+  assert.match(tex, new RegExp(`${e2.items[0].subtitle.split(' ')[0]}[^\\n]*\\\\hfill`));
+});
+
 console.log(`${passed} tests passed`);
